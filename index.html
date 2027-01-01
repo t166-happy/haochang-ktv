@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0d16">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="description" content="好唱 KTV，國語、台語、男女對唱。線上點歌、切換原唱和伴唱、加入自己的 YouTube 連結，在家練唱。">
+<title>好唱 KTV · 線上歡唱</title>
+<link rel="icon" href="assets/logo.svg">
+<link rel="preload" href="assets/stage.webp" as="image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+<a href="./" id="brand" aria-label="好唱 KTV 首頁"><img src="assets/logo.svg" alt="" width="43" height="43">好唱 <i>KTV</i></a>
+<div class="row tools">
+<button data-go="add" class="solid" data-icon="Plus" title="新增歌曲"><span class="hide-small">新增歌曲</span><span class="only-small">加歌</span></button>
+<button data-go="room" data-icon="QrCode" class="outline" id="roomBtn" title="包廂點歌">包廂<span class="hide-small">點歌</span></button>
+<button data-go="tv" id="tvBtn" data-icon="Tv" class="outline" title="電視模式"><span>電視模式</span></button>
+<button data-go="settings" data-icon="Settings" class="icon" aria-label="設定與使用說明" title="設定與使用說明"></button>
+</div>
+</div></header>
+<main class="wrap">
+<section class="left" aria-label="歡唱台">
+<div id="theater">
+<div class="console">
+<div class="stage" id="stage">
+<div id="cover">
+<div id="intro">
+<div class="eyebrow"><span class="beat"><b></b><b></b><b></b><b></b><b></b></span><span id="ready">準備開唱</span></div>
+<h1 id="heading">晴天</h1>
+<div id="by">周杰倫</div>
+<div class="row"><button data-go="play" class="cta solid" data-icon="Play" id="start">開始歡唱</button>
+<button class="bubble icon" data-go="fav" id="stageFav" aria-label="收藏目前歌曲" title="收藏目前歌曲" data-icon="Heart"></button></div>
+</div>
+</div>
+<div id="mount" hidden></div>
+<video id="local" playsinline controls hidden preload="metadata" poster="assets/stage.webp"></video>
+</div>
+<div id="lyrics" hidden><div></div><small></small></div>
+<section class="panel">
+<div class="playingMeta" id="meta" hidden><div><strong id="current"></strong><small id="currentInfo"></small></div><button class="icon" data-go="fav" id="nowFav" title="收藏" data-icon="Heart"></button><button class="icon" data-go="versions" data-icon="Ellipsis" title="版本與對時"></button></div>
+<div id="problem" hidden></div>
+<div class="controls">
+<div class="transport row">
+<button class="icon" data-go="previous" title="上一首" data-icon="SkipBack"></button>
+<button class="icon playNow" id="play" data-go="play" title="播放或暫停" data-icon="Play"></button>
+<button class="icon" data-go="next" title="下一首" data-icon="SkipForward"></button>
+<button class="icon" data-go="restart" data-icon="RotateCcw" title="重唱"></button>
+</div>
+<div class="row sound"><button data-go="mute" id="mute" class="icon" title="靜音或恢復" data-icon="Volume2"></button><input type="range" id="volume" aria-label="歌曲音量" min="0" max="100" value="80"></div>
+<div class="duo" id="duo" aria-label="切換原唱與伴唱">
+<button id="original" data-go="orig" data-icon="MicVocal">原唱</button><button id="backing" data-go="back" data-icon="AudioLines" class="active">伴唱</button>
+</div>
+<button data-go="full" class="icon" title="全螢幕歡唱" data-icon="Maximize" id="fs"></button>
+</div>
+<div class="info" id="info" hidden></div>
+</section>
+</div>
+<div class="rack">
+<button data-go="mix"><span data-icon="SlidersVertical"></span><b>調音台</b><small id="micStatus">麥克風關閉</small></button>
+<button data-go="versions"><span data-icon="Music2"></span><b id="tune">版本與調性</b><small id="variant">伴唱版</small></button>
+<button data-go="practice"><span data-icon="Repeat"></span><b>練唱</b><small id="abLabel">A-B 循環</small></button>
+<button data-go="caption"><span data-icon="Captions"></span><b>字幕</b><small id="subLabel">影片字幕</small></button>
+</div>
+</div>
+<aside id="nextbar"><span class="row"><span data-icon="ListMusic"></span>下一首</span><button id="upNext" data-go="openQ">尚未點歌</button><button data-go="random" data-icon="Shuffle" title="隨機選歌">隨機點歌</button></aside>
+<div id="roomStatus" hidden></div>
+</section>
+<section class="browser" aria-label="歌本">
+<nav id="tabs">
+<button data-tab="all" class="active" data-icon="Music4">歌庫</button>
+<button data-tab="queue" data-icon="ListMusic">待唱<span id="nQ">0</span></button>
+<button data-tab="favs" data-icon="Heart">收藏</button>
+<button data-tab="recent" data-icon="History">最近</button>
+</nav>
+<div class="searchwrap" id="find">
+<div class="search"><span data-icon="Search"></span><input autocomplete="off" type="search" placeholder="搜尋歌曲、歌手或貼 YouTube 連結" aria-label="搜尋歌曲" id="q">
+<button data-go="voice" class="icon" title="語音搜尋" id="voice" data-icon="Mic"></button></div>
+<div class="row chips" id="chips"></div>
+</div>
+<div class="listheader"><span id="summary"></span><div class="row" id="listTools"></div></div>
+<div class="results" id="list"></div>
+</section>
+</main>
+<div class="bottombar" hidden id="mobilePlay"></div>
+<dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheetHeading"><h2 id="sheetTitle"></h2><button title="關閉" data-go="close" class="icon" data-icon="X"></button></div><div id="content"></div></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<button id="panic" hidden class="solid" data-go="panic" data-icon="MicOff">麥克風靜音</button>
+<noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
+<script type="module" src="app.js"></script>
+</body></html>
+
