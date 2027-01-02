@@ -53,7 +53,14 @@ export function parseLRC(text) {
       lines.push({ start, text: body.replace(WORD_RE, ""), words: parseWords(body, start, offset) });
     }
   }
-  lines.sort((a, b) => a.start - b.start);
+  const cleanLines = lines.filter((l) => /[\p{L}\p{N}]/u.test(l.text));
+  cleanLines.sort((a, b) => a.start - b.start);
+  lines.length = 0;
+  for (const l of cleanLines) {
+    const prev = lines[lines.length - 1];
+    if (prev && Math.abs(prev.start - l.start) < 0.05) { if (l.text.length > prev.text.length) lines[lines.length - 1] = l; continue; }
+    lines.push(l);
+  }
   for (let i = 0; i < lines.length; i++) {
     const next = lines[i + 1];
     lines[i].end = next ? next.start : lines[i].start + 5;
@@ -77,12 +84,43 @@ function parseWords(body, lineStart, offset) {
   }
   return words;
 }
+export function charWeight(c) {
+  if (/\s/.test(c)) return 0.25;
+  if (/[，。！？、；：,.!?;:~～…—-]/.test(c)) return 0.45;
+  if (/[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(c)) return 1;
+  return 0.55; // 英文字母/數字：一個英文單字約等於 2-3 個中文字的唱時
+}
 function estimateWords(line) {
   const chars = Array.from(line.text);
   if (!chars.length) return [];
-  const dur = Math.max(0.4, Math.min(line.end - line.start, 12)) * 0.92;
-  const per = dur / chars.length;
-  return chars.map((c, i) => ({ start: line.start + i * per, end: line.start + (i + 1) * per, text: c }));
+  const gap = Math.max(0.4, line.end - line.start);
+  const weights = chars.map(charWeight);
+  const totalW = weights.reduce((a, b) => a + b, 0) || 1;
+  // 唱完一句的合理時間：每權重約 0.42 秒。間奏長時圓點唱完停在句尾等下一句，
+  // 不再均速爬完整段間奏（舊版圓點越唱越落後旋律的主因）；間奏短時以間隔為準。
+  const singSpan = Math.min(gap * 0.94, Math.max(0.8, totalW * 0.42));
+  let t = line.start;
+  return chars.map((c, i) => {
+    const d = singSpan * weights[i] / totalW;
+    const w = { start: t, end: t + d, text: c }; t += d; return w;
+  });
+}
+// 每首歌歌詞時間軸校驗：與影片長度比對，版本長度不同時等比例校正
+export function alignLrcToDuration(parsed, videoDur) {
+  const lines = parsed?.lines || [];
+  if (!lines.length || !(videoDur > 60)) return { parsed, scaled: 1, ok: true };
+  const last = lines[lines.length - 1];
+  const lrcEnd = Math.max(last.end || 0, last.start + 3);
+  const ratio = videoDur / lrcEnd;
+  // 歌詞總長與影片差 4%~25%：多半是不同版本（前奏/尾奏長度不同），等比例校正
+  if (ratio >= 0.8 && ratio <= 1.25 && Math.abs(ratio - 1) > 0.04) {
+    const scaledLines = lines.map((l) => ({
+      ...l, start: l.start * ratio, end: (l.end || l.start + 3) * ratio,
+      words: (l.words || []).map((w) => ({ ...w, start: w.start * ratio, end: (w.end || w.start) * ratio })),
+    }));
+    return { parsed: { ...parsed, lines: scaledLines }, scaled: ratio, ok: true };
+  }
+  return { parsed, scaled: 1, ok: ratio > 0.6 && ratio < 1.6 };
 }
 
 // 解析 YouTube 留言字幕：支援 0:12 歌詞、【0:12】歌詞、[0:12] 歌詞、(0:12) 歌詞、
@@ -139,6 +177,7 @@ export function shiftLrcOffset(text, offsetSec) {
 }
 // 拆出 LRC 每行時間戳與歌詞文字，供 Google 翻譯後原位組回（時間軸不變）。
 export function splitLrcLines(text) {
+  // 保留逐字時間標籤位置：簡轉繁字數不變時可原位放回，逐字對應不遺失
   return String(text || "").split(/\r?\n/).map((raw) => {
     const line = raw.trim();
     const meta = line.match(/^\[([a-zA-Z#]+):([^\]]*)\]$/);
@@ -146,12 +185,27 @@ export function splitLrcLines(text) {
     const stamps = [...line.matchAll(TS_RE)];
     if (!stamps.length) return { kind: "other", raw: line };
     const prefix = stamps.map((m) => m[0]).join("");
-    const body = line.replace(TS_RE, "").replace(WORD_RE, "").trim();
-    return { kind: "lyric", prefix, text: body };
+    const rawBody = line.replace(TS_RE, "").trim();
+    const body = rawBody.replace(WORD_RE, "").trim();
+    const wordTags = [...rawBody.matchAll(WORD_RE)].map((m) => ({ tag: m[0], at: rawBody.replace(WORD_RE, "").indexOf(rawBody.slice(m.index).replace(WORD_RE, "")) }));
+    return { kind: "lyric", prefix, text: body, wordTags: wordTags.length ? wordTags : null };
   }).filter((r) => r.kind !== "other" || r.raw);
 }
 export function joinLrcLines(rows, translatedByText) {
-  return rows.map((r) => r.kind === "lyric" ? r.prefix + (translatedByText.get(r.text) ?? r.text) : r.raw).join("\n");
+  return rows.map((r) => {
+    if (r.kind !== "lyric") return r.raw;
+    const text = translatedByText.get(r.text) ?? r.text;
+    if (r.wordTags && Array.from(text).length === Array.from(r.text).length) {
+      let out = "", last = 0;
+      const chars = Array.from(text);
+      for (const wt of r.wordTags) {
+        const at = Math.max(last, Math.min(chars.length, wt.at));
+        out += chars.slice(last, at).join("") + wt.tag; last = at;
+      }
+      return r.prefix + out + chars.slice(last).join("");
+    }
+    return r.prefix + text;
+  }).join("\n");
 }
 
 export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -933,6 +987,16 @@ function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&am
 const hkVerBadge=(s)=>{const sub=(s.note||"").includes("替代伴唱版");return s.videoId&&s.backingId?(sub?"🎬🎤 雙版本・替代伴唱":"🎬🎤 雙版本"):s.backingId?(sub?"🎤 替代伴唱版":"🎤 官方伴唱版"):s.videoId||s.playlistId?"🎬 官方MV版・待補伴唱版":"待補版本"};
 const hkVerLabel=(v,s)=>v==="back"?((s?.note||"").includes("替代伴唱版")?"🎤 替代伴唱版":"🎤 官方伴唱版"):"🎬 官方MV版";
 function getTime() { return window.KTV_MAIN?.getTime?.() || 0; }
+// MV 版與伴唱版前奏長度常不同，偏移必須依「目前版本影片」分別保存，否則切版整首對不上
+function offsetKeyOf(song) {
+  const cur = song || window.KTV_MAIN?.current?.() || S.nowPlaying || {};
+  const vid = cur.version === "back" ? (cur.backingId || cur.videoId) : (cur.videoId || cur.backingId);
+  return "offset-" + (vid || cur.title || "");
+}
+function loadOffsetFor(song) {
+  S.offset = store.get(offsetKeyOf(song), 0);
+  const ov = $("hkOffsetVal"); if (ov) ov.textContent = Number(S.offset).toFixed(1);
+}
 function isPlaying() { return !!window.KTV_MAIN?.isPlaying?.(); }
 function getDuration() { return window.KTV_MAIN?.getDuration?.() || 0; }
 function updateSongOverlay() {
@@ -1088,12 +1152,19 @@ function requestPlay(song) {
    依歌曲長度估算時間軸套用，可用 ± 微調對齊。
    不爬取歌詞網站頁面、不繞過條款；YouTube 留言需 API key 不能放公開網頁，留言解析保留為備援。 */
 export function plainToEstimatedLrc(plain, durationSec, title = "", artist = "") {
-  const lines = String(plain || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+  const rawLines = String(plain || "").split(/\r?\n/).map((s) => s.trim())
     .filter((s) => !/^\[.*\]$/.test(s));
+  const lines = [], breaksBefore = [];
+  let pendingBreak = false;
+  for (const s of rawLines) {
+    if (!s) { pendingBreak = true; continue; }
+    lines.push(s); breaksBefore.push(pendingBreak && lines.length > 1); pendingBreak = false;
+  }
   if (lines.length < 4) return "";
   const dur = durationSec > 60 ? durationSec : 240;
-  const start = Math.min(12, dur * 0.04), end = Math.max(start + 30, dur - 8);
-  const weights = lines.map((s) => Math.max(6, Math.min(20, s.length)));
+  const start = Math.min(15, Math.max(6, dur * 0.05)), end = Math.max(start + 30, dur - 10);
+  // 段落空行＝間奏，額外加權重讓時間軸在段落間停頓，不再全曲均速攤平
+  const weights = lines.map((s, i) => Math.max(6, Math.min(20, s.length)) + (breaksBefore[i + 1] ? 14 : 0));
   const total = weights.reduce((a, b) => a + b, 0);
   let t = start;
   const fmt = (sec) => `[${String(Math.floor(sec / 60)).padStart(2, "0")}:${(sec % 60).toFixed(2).padStart(5, "0")}]`;
@@ -1213,9 +1284,9 @@ async function saveAdjustedLyrics() {
     if (!ok) { if (info) info.textContent = "⚠️ 資料庫未連線，調整後歌詞先存本機，連線後再微調一次即可存入資料庫。"; return; }
     S._lyricsSavedSig = sig;
     // 本機快取同步為資料庫版、偏移歸零，下次讀回不重複套用調整秒數
-    const key = "autoLrc3-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+    const key = "autoLrc4-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
     store.set(key, { lrc: baked, source: "資料庫（已調整秒數）", kind: "db-adjusted" });
-    store.set("offset-" + (song.videoId || song.backingId || song.title), 0);
+    store.set(offsetKeyOf(song), 0);
     if (info) info.textContent = `☁️ 調整後歌詞已存入資料庫：《${song.title}》偏移 ${off >= 0 ? "+" : ""}${off.toFixed(1)} 秒，下次自動引用。`;
     toast("☁️ 調整後歌詞已存入資料庫");
   } catch (e) {
@@ -1228,7 +1299,7 @@ let autoLrcToken = 0;
 async function autoFetchLyrics(song, force = false) {
   const info = $("hkAutoLrcInfo");
   if (!song?.title) return;
-  const key = "autoLrc3-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+  const key = "autoLrc4-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
   const token = ++autoLrcToken;
   // v40 緩衝修復：切歌瞬間影片正緩衝，歌詞三來源並行搜尋＋翻譯會搶
   // 手機頻寬讓影片更卡。快取歌詞立刻套用；需連網搜尋時延後 6 秒，
@@ -1250,7 +1321,7 @@ async function autoFetchLyrics(song, force = false) {
   if (token !== autoLrcToken) return;
   if (dbRow?.lrc) {
     S.offset = 0; const ov = $("hkOffsetVal"); if (ov) ov.textContent = "0.0";
-    store.set("offset-" + (song.videoId || song.backingId || song.title), 0);
+    store.set(offsetKeyOf(song), 0);
     S.currentLrc = dbRow.lrc; S.currentLrcSource = "資料庫（已調整秒數）"; S._lyricsSavedSig = "";
     const ta = $("hkLrcText"); if (ta) ta.value = dbRow.lrc;
     applyLrc(dbRow.lrc);
@@ -1274,7 +1345,7 @@ async function autoFetchLyrics(song, force = false) {
     if (xt && xt === st) sc += 50; else if (xt && st && (xt.includes(st) || st.includes(xt))) sc += 25;
     const xa = norm(x.artistName || ""), sa = norm(artist);
     if (sa && xa && (xa.includes(sa) || sa.includes(xa))) sc += 30;
-    if (dur > 30 && x.duration) sc -= Math.min(25, Math.abs(x.duration - dur) / 2);
+    if (dur > 30 && x.duration) sc -= Math.min(70, Math.abs(x.duration - dur) * 2); // 版本長度差越多扣越重，避免抓到不同前奏的版本
     return sc;
   };
   const fetchJson = async (url, headers = {}) => {
@@ -1300,8 +1371,9 @@ async function autoFetchLyrics(song, force = false) {
       for (const x of r.value) candidates.push({ x, source: sources[i].name, sc: scoreOf(x) });
     });
     const synced = candidates.filter((c) => c.x.syncedLyrics && parseLRC(c.x.syncedLyrics).lines.length >= 4)
+      .filter((c) => !(dur > 30 && c.x.duration && Math.abs(c.x.duration - dur) > 25))
       .sort((a, b) => b.sc - a.sc);
-    if (synced.length && synced[0].sc >= 25) {
+    if (synced.length && synced[0].sc >= 40) {
       const best = synced[0];
       const { lrc } = await applyTranslatedLrc(best.x.syncedLyrics, best.source);
       if (token !== autoLrcToken) return;
@@ -1338,7 +1410,8 @@ async function autoFetchLyrics(song, force = false) {
 
 /* ================= LRC 字幕導唱 ================= */
 function applyLrc(text) {
-  S.lrc = parseLRC(text);
+  const aligned = alignLrcToDuration(parseLRC(text), getDuration());
+  S.lrc = aligned.parsed; S._lrcScaled = aligned.scaled; S._lrcAlignChecked = getDuration() > 60;
   S.curLine = -1;
   toast(S.lrc.lines.length ? `歌詞已載入：${S.lrc.lines.length} 行${S.lrc.meta.ti ? "（" + S.lrc.meta.ti + "）" : ""}` : "⚠️ 解析不到 LRC 時間軸，請確認格式如 [00:12.00]歌詞");
   renderLyrics(getTime(), true);
@@ -1933,9 +2006,11 @@ function loop(ts) {
     S._mainId = curMain.id; S._mainVer = curMain.version;
     S.nowPlaying = curMain; S.origId = curMain.videoId; S.backId = curMain.backingId; S.version = curMain.version;
     $("hkVerOrig")?.classList.toggle("active", S.version==="orig"); $("hkVerBack")?.classList.toggle("active", S.version==="back");
-    if (changedSong) { S.offset = store.get("offset-" + (curMain.videoId || curMain.backingId || curMain.title), 0); const ov=$("hkOffsetVal"); if (ov) ov.textContent = Number(S.offset).toFixed(1); autoFetchLyrics(curMain); renderQueue(); }
+    if (changedSong) { loadOffsetFor(curMain); autoFetchLyrics(curMain); renderQueue(); }
+    else loadOffsetFor(curMain); // 切換 MV/伴唱版也要換該版本的偏移
   }
   const t = getTime();
+  if (!S._lrcAlignChecked && S.currentLrc && getDuration() > 60) applyLrc(S.currentLrc);
   updateSongOverlay();
   renderLyrics(t);
   updateBeat(isPlaying() || S.source === "local" ? t : t);
@@ -2178,7 +2253,7 @@ function bind() {
     a.download = `${S.nowPlaying?.title || "lyrics"}.lrc`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const setOffset = (v, saveToDb = false) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); const cur = window.KTV_MAIN?.current?.() || S.nowPlaying; if (cur) store.set("offset-" + (cur.videoId || cur.backingId || cur.title), S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); renderLyrics(getTime(), true); if (saveToDb) scheduleSaveAdjustedLyrics(); };
+  const setOffset = (v, saveToDb = false) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); const cur = window.KTV_MAIN?.current?.() || S.nowPlaying; if (cur) store.set(offsetKeyOf(cur), S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); renderLyrics(getTime(), true); if (saveToDb) scheduleSaveAdjustedLyrics(); };
   $("hkOffMinus1").onclick = () => setOffset(S.offset - 1, true);
   $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1, true);
   $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1, true);

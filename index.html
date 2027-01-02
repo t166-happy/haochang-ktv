@@ -108,7 +108,7 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
 <script type="module" src="app.js?v=26"></script>
-<script type="module" src="karaoke.js?v=40"></script>
+<script type="module" src="karaoke.js?v=41"></script>
 <script src="supabase-ktv.js?v=2"></script>
 <script src="ktv-cloud.js?v=1"></script>
 <script>
@@ -119,7 +119,7 @@ if ("serviceWorker" in navigator) {
   });
   addEventListener("load", async () => {
     try {
-      const reg = await navigator.serviceWorker.register("sw.js?v=41", { updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register("sw.js?v=42", { updateViaCache: "none" });
       await reg.update();
       setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
