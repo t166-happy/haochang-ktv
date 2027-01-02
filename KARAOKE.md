@@ -136,3 +136,5 @@ create policy "anon insert" on queue_items for insert with check (true);
 - 麥克風聲音、LRC、本機音檔都只在本機瀏覽器處理，不上傳。
 - 影片以 YouTube 官方嵌入播放，權利歸原上傳者；請勿用於未授權的公開營利場合。
 - 歌詞請使用你合法取得的 LRC 檔。
+
+- 字幕伴唱遮罩：字幕導唱逐字變色以半透明遮罩覆蓋在 MV 底部，音高橫線覆蓋在字幕上方，MV 右上角可開關。

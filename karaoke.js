@@ -194,7 +194,14 @@ const CSS = `
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
-.hk-lyrics{background:linear-gradient(180deg,#191930,#11111f);border:1px solid #2b2b44;border-radius:14px;padding:18px 14px;text-align:center;margin-top:12px;min-height:118px}
+.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.55) 35%,rgba(0,0,0,.82));padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 2px #000}
+.hk-lyrics[hidden]{display:none}
+.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.45));padding:18px 10px 0}
+.hk-pitch-overlay[hidden]{display:none}
+.hk-pitch-overlay canvas{width:100%;height:86px;display:block;opacity:.92}
+.hk-overlay-tools{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:6px}
+.hk-overlay-tools button{background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;backdrop-filter:blur(4px)}
+.hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 .hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
 .hk-next{opacity:.55;margin-top:8px;font-size:.62em}
@@ -261,15 +268,20 @@ const HTML = `
     <div class="hk-empty" id="hkEmpty">從「曲庫點歌」分頁點歌，或在下方貼上 YouTube 連結載入 MV<br>（官方嵌入播放，不下載影片）</div>
     <div id="hkPlayerMount" style="width:100%;height:100%"></div>
     <audio id="hkAudio" controls style="display:none;width:100%"></audio>
-  </div>
-  <div class="hk-lyrics" aria-live="off">
-    <div class="hk-line" id="hkLine">尚未載入歌詞</div>
-    <div class="hk-line hk-next" id="hkNext"></div>
-    <div class="hk-progress"><i id="hkLineBar"></i></div>
+    <div class="hk-overlay-tools">
+      <button type="button" id="hkToggleLyrics" class="active" title="字幕遮罩顯示/隱藏">字幕遮罩</button>
+      <button type="button" id="hkTogglePitch" class="active" title="音高橫線覆蓋顯示/隱藏">音高覆蓋</button>
+    </div>
+    <div class="hk-pitch-overlay" id="hkPitchOverlay"><canvas id="hkPitch" width="900" height="190"></canvas></div>
+    <div class="hk-lyrics" id="hkLyricsOverlay" aria-live="off">
+      <div class="hk-line" id="hkLine">尚未載入歌詞</div>
+      <div class="hk-line hk-next" id="hkNext"></div>
+      <div class="hk-progress"><i id="hkLineBar"></i></div>
+    </div>
   </div>
   <div class="hk-panel">
     <h3>🎯 音高與節拍 <span class="hk-note">橫線＝目標音高，曲線＝你唱的音高</span></h3>
-    <canvas id="hkPitch" width="900" height="190"></canvas>
+    <p class="hk-note">音高橫線已覆蓋顯示在 MV 畫面上（字幕遮罩上方），可用 MV 右上角按鈕開關。</p>
     <div class="hk-row" style="margin-top:8px">
       <span class="hk-big" id="hkNoteNow">—</span>
       <span id="hkCents" class="hk-note">開啟麥克風後顯示音準偏差（cents）</span>
@@ -1054,6 +1066,8 @@ function showHkView(name) {
 function bind() {
   renderYtStatus();
   document.querySelectorAll("[data-hk-view]").forEach((b) => b.onclick = () => showHkView(b.dataset.hkView));
+  const hkToggle=(btnId,elId)=>{const b=$(btnId),e=$(elId);if(b&&e)b.onclick=()=>{e.hidden=!e.hidden;b.classList.toggle("active",!e.hidden);};};
+  hkToggle("hkToggleLyrics","hkLyricsOverlay"); hkToggle("hkTogglePitch","hkPitchOverlay");
   $("hkTvBtn").onclick = () => {
     const on = document.body.classList.toggle("hk-tv");
     if (on) document.documentElement.requestFullscreen?.().catch(() => {});
