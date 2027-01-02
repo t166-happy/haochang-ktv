@@ -293,19 +293,54 @@ body.hk-tv .hk-side{display:none}
 body.hk-tv .hk-grid{grid-template-columns:1fr;max-width:none}
 body.hk-tv .hk-line{font-size:64px!important}
 body.hk-phone .hk-main .hk-panel:not(.hk-keep){display:none}
+
+/* ===== 全站分頁整理：歌唱清爽、功能各歸分頁、移除重複入口 ===== */
+.ktv-tabs{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:0;z-index:60;background:rgba(13,13,22,.96);padding:10px 0;backdrop-filter:blur(6px)}
+.ktv-tab{flex:1;min-width:118px;background:#1b1b33;color:#d8d5f2;border:1px solid #3f3f6e;border-radius:12px;padding:12px 10px;cursor:pointer;font-size:16px;font-weight:800}
+.ktv-tab.active{background:#ffb340;color:#241a00;border-color:#ffb340}
+#hkOverlay{grid-column:1/-1;margin-top:0}
+main.wrap{grid-template-columns:minmax(0,1fr)!important}
+main .left,main .browser{width:100%;max-width:1020px;margin:0 auto}
+.ktv-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 12px}
+.ktv-tools:empty{display:none}
+.ktv-note-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
+body[data-ktv-tab="library"] main .left{display:none}
+body:not([data-ktv-tab="library"]) main .browser{display:none}
+body[data-ktv-tab="sing"] #hkOverlay{display:none}
+body[data-ktv-tab="record"] .hk-panel{display:none}
+body[data-ktv-tab="practice"] .hk-panel[data-panel="settings"],
+body[data-ktv-tab="settings"] .hk-panel[data-panel="practice"]{display:none}
+body:not([data-ktv-tab="practice"]) .ktv-only-practice,
+body:not([data-ktv-tab="settings"]) .ktv-only-settings,
+body:not([data-ktv-tab="record"]) .ktv-only-record{display:none!important}
+/* 重複入口移除：下一首列（遮罩已有）、功能架（按鈕已歸位）、唱歌列只在錄音分頁 */
+#nextbar,.rack{display:none!important}
+body:not([data-ktv-tab="record"]) #singBar{display:none!important}
+header .tools{display:none!important}
+#nowFav,.playingMeta [data-go="versions"]{display:none!important}
+#hkLandscape{display:none!important}
+.hk-row:has(>#hkVerOrig){display:none!important}
+#hkLibraryPanel,#hkQueuePanel{display:none!important}
+body.hk-phone #hkLibraryPanel,body.hk-phone #hkQueuePanel{display:block!important}
+body.hk-tv .ktv-tabs{display:none!important}
+body.hk-tv main .browser{display:none!important}
+body.hk-phone .ktv-tab:not([data-ktv-view="library"]){display:none}
+body.hk-phone main .browser,body.hk-phone main .left{display:none!important}
+@media(max-width:640px){.ktv-tab{min-width:0;font-size:14px;padding:10px 4px}}
 `;
 
 const HTML = `
-<div class="hk-head">
-  <h2>🎤 字幕伴唱 <span id="hkRole" class="hk-note"></span></h2>
-  <button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button>
-  <button class="hk-btn" id="hkRoomBtn" type="button">包廂</button>
-</div>
-<nav class="hk-tabs" role="tablist" aria-label="字幕伴唱分頁">
-  <button class="hk-tab active" type="button" role="tab" aria-selected="true" data-hk-view="main">🎤 字幕與評分（共用上方播放器）</button>
-  <button class="hk-tab" type="button" role="tab" aria-selected="false" data-hk-view="library">🎵 曲庫點歌 <span id="hkQueueBadge"></span></button>
+<nav class="ktv-tabs" role="tablist" aria-label="好唱 KTV 分頁">
+  <button class="ktv-tab active" type="button" role="tab" aria-selected="true" data-ktv-view="sing">🎤 歌唱</button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="library">🎵 曲庫點歌 <span id="hkQueueBadge"></span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="practice">🎯 練唱評分</button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="record">⏺ 錄音</button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="settings">⚙️ 設定工具</button>
 </nav>
 <div class="hk-view" id="hkViewMain">
+<div class="ktv-tools ktv-only-practice" id="ktvPracticeTools"></div>
+<div class="ktv-tools ktv-only-settings" id="ktvSettingsTools"><button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button></div>
+<div class="ktv-note-panel ktv-only-record"><h3 style="margin:0 0 8px">⏺ 錄音</h3><p class="hk-note" style="margin:0">開麥唱歌、錄音室與我的錄音都在上方播放器下方；播放同一首歌即可錄製。</p></div>
 <div class="hk-grid">
  <div class="hk-main">
   <div id="hkOverlays" hidden>
@@ -321,7 +356,6 @@ const HTML = `
       <div class="hk-progress"><i id="hkLineBar"></i></div>
     </div>
   </div>
-  <p class="hk-note">字幕遮罩、音高與評分直接套用在上方同一個播放器（同一首歌、同一進度），不再有第二個播放器。切歌時自動找歌詞匯入。</p>
   <div class="hk-panel">
     <h3>🎯 音高與節拍 <span class="hk-note">橫線＝目標音高，曲線＝你唱的音高</span></h3>
     <p class="hk-note">音高橫線已覆蓋顯示在 MV 畫面上（字幕遮罩上方），可用 MV 右上角按鈕開關。</p>
@@ -447,7 +481,8 @@ const HTML = `
 </div>
 </div>
 <div class="hk-view" id="hkViewLibrary" hidden>
-  <p class="hk-note" style="margin:0 0 12px">搜尋歌手姓名或歌曲名稱點歌；按「▶ 播放」會切回歡唱主畫面。點歌佇列與包廂手機點歌也在本分頁。</p>
+  <div class="ktv-tools" id="ktvLibraryTools"><button class="hk-btn" id="hkRoomBtn" type="button">🚪 包廂（QR 手機點歌）</button><span id="hkRole" class="hk-note"></span></div>
+  <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；包廂 QR 與手機點歌在本分頁下方。播放後切到「🎤 歌唱」分頁。</p>
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
     <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
@@ -1075,7 +1110,24 @@ function buildOverlay() {
   div.className = "hk-inline"; div.id = "hkOverlay"; div.hidden = false;
   div.setAttribute("aria-label","字幕伴唱、音高評分與包廂點歌");
   div.innerHTML = HTML;
-  (document.querySelector("main .left") || document.querySelector("main") || document.body).appendChild(div);
+  (document.querySelector("main") || document.body).appendChild(div);
+  const nav = div.querySelector(".ktv-tabs"), mainEl = document.querySelector("main");
+  if (nav && mainEl) mainEl.insertBefore(nav, mainEl.firstChild);
+  // 面板歸位：練唱評分 vs 設定工具
+  const panelOf = (id, tab) => { const p = $(id)?.closest(".hk-panel"); if (p) p.dataset.panel = tab; };
+  ["hkNoteNow","hkScoreCard","hkMicBtn","hkBpm","hkScoreStart"].forEach((id) => panelOf(id, "practice"));
+  ["hkYtStatus","hkAutoLrc"].forEach((id) => panelOf(id, "settings"));
+  // 既有按鈕歸位（移動節點，事件委派不變），消除首頁/頁首重複入口
+  const move = (sel, target) => { const el = document.querySelector(sel), t = $(target); if (el && t) t.appendChild(el); };
+  move('header [data-go="add"]', "ktvLibraryTools");
+  move('header [data-go="room"]', "ktvLibraryTools");
+  move('header [data-go="tv"]', "ktvSettingsTools");
+  move('header [data-go="premium"]', "ktvSettingsTools");
+  move('header [data-go="settings"]', "ktvSettingsTools");
+  move('.rack [data-go="practice"]', "ktvPracticeTools");
+  move('.rack [data-go="versions"]', "ktvSettingsTools");
+  move('.rack [data-go="caption"]', "ktvSettingsTools");
+  move('#singBar [data-go="sources"]', "ktvSettingsTools");
   const stage = document.getElementById("stage"), overlays = $("hkOverlays");
   if (stage && overlays) { [...overlays.children].forEach((el) => stage.appendChild(el)); overlays.remove(); }
   bind();
@@ -1110,21 +1162,26 @@ function renderYtStatus() {
   if (recheck) recheck.onclick = () => window.open("https://www.youtube.com", "_blank", "noopener");
   if (clear) clear.onclick = () => { store.set("ytConfirmed", null); renderYtStatus(); };
 }
+const KTV_TABS = ["sing", "library", "practice", "record", "settings"];
 function showHkView(name) {
+  if (name === "main") name = "sing";
+  if (!KTV_TABS.includes(name)) name = "sing";
   const main = $("hkViewMain"), lib = $("hkViewLibrary");
   if (!main || !lib) return;
-  const isLib = name === "library";
-  main.hidden = isLib; lib.hidden = !isLib;
-  document.querySelectorAll("[data-hk-view]").forEach((b) => {
-    const on = b.dataset.hkView === name;
+  document.body.dataset.ktvTab = name;
+  main.hidden = name === "sing" || name === "library";
+  lib.hidden = name !== "library";
+  document.querySelectorAll("[data-ktv-view]").forEach((b) => {
+    const on = b.dataset.ktvView === name;
     b.classList.toggle("active", on); b.setAttribute("aria-selected", on ? "true" : "false");
   });
-  try { history.replaceState(null, "", isLib ? "#ktv-library" : "#ktv-main"); } catch {}
-  if (isLib && !S.library.length) buildLibrary();
+  try { history.replaceState(null, "", "#ktv-" + name); } catch {}
+  if (name === "library" && !S.library.length) buildLibrary();
+  if (name === "library") renderRoom();
 }
 function bind() {
   renderYtStatus();
-  document.querySelectorAll("[data-hk-view]").forEach((b) => b.onclick = () => showHkView(b.dataset.hkView));
+  document.querySelectorAll("[data-ktv-view]").forEach((b) => b.onclick = () => showHkView(b.dataset.ktvView));
   const hkToggle=(btnId,elId)=>{const b=$(btnId),e=$(elId);if(b&&e)b.onclick=()=>{e.hidden=!e.hidden;b.classList.toggle("active",!e.hidden);};};
   hkToggle("hkToggleLyrics","hkLyricsOverlay"); hkToggle("hkTogglePitch","hkPitchOverlay");
   const land=$("hkLandscape"); if(land) land.onclick=()=>window.KTV_MAIN?.landscape?.();
@@ -1280,7 +1337,7 @@ function init() {
   openKaraoke();
   const params = new URLSearchParams(location.search);
   const code = params.get("karaoke-room"), role = params.get("karaoke-role");
-  if (location.hash === "#ktv-library") showHkView("library");
+  const hashTab = location.hash.replace("#ktv-", ""); showHkView(hashTab === "main" ? "sing" : hashTab);
   if (code) setRole(role === "tv" || role === "phone" ? role : "host", code.toUpperCase());
 }
 if (typeof document !== "undefined") {
