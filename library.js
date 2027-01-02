@@ -78,6 +78,8 @@ export const extraSongs = [
   { id: "x713", title: "See You Again", artist: "Wiz Khalifa、Charlie Puth", category: "英語熱門", lang: "英語", videoId: "RgKAFK5djSk", note: "Official Video" },
   { id: "x714", title: "My Heart Will Go On", artist: "Céline Dion", category: "英語熱門", lang: "英語", videoId: "CUmOFqQRkco", note: "Official Music Video" },
 
+  // YouTube Music 個人歌單匯入（去重複；酒夢歌單6首只留1首原唱版）
+  { id: "x801", title: "酒夢", artist: "郭惠芬", category: "台語金曲", lang: "台語", videoId: "Zfpyda3bU9Q", note: "YouTube Music 歌單「酒夢」匯入・原唱版（別人上傳）" },
 ];
 
 // 精選歌單（YouTube 播放清單，官方嵌入播放；清單內容由原作者維護，可能變動）
