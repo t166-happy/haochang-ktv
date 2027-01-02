@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="好唱KTV">
 <link rel="preload" href="assets/stage.webp" as="image">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <header><div class="wrap bar">
@@ -104,8 +104,8 @@
 <dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheetHeading"><h2 id="sheetTitle"></h2><button title="關閉" data-go="close" class="icon" data-icon="X"></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
-<script type="module" src="app.js?v=16"></script>
-<script type="module" src="karaoke.js?v=29"></script>
+<script type="module" src="app.js?v=17"></script>
+<script type="module" src="karaoke.js?v=30"></script>
 <script src="supabase-ktv.js?v=1"></script>
 <script src="ktv-cloud.js?v=1"></script>
 <script>
@@ -116,7 +116,7 @@ if ("serviceWorker" in navigator) {
   });
   addEventListener("load", async () => {
     try {
-      const reg = await navigator.serviceWorker.register("sw.js?v=29", { updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register("sw.js?v=30", { updateViaCache: "none" });
       await reg.update();
       setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });

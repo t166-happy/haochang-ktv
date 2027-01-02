@@ -550,6 +550,68 @@ dialog{max-width:calc(100vw - 20px);max-height:92dvh;box-sizing:border-box}
 #tabs button,.chips button{white-space:nowrap;min-width:0}
 .ktv-room-actions .hk-btn{white-space:normal;overflow-wrap:anywhere}
 
+
+/* ===== 錄音分頁不溢出 v30：我的錄音擺下方、錄音列表框內捲動 ===== */
+html,body{overflow-x:hidden}
+main.wrap,main.wrap>*,.console,.panel,.hk-panel,.ktv-note-panel,#ktvRoomEntry,#ktvQueueBelow{max-width:100%;box-sizing:border-box;min-width:0}
+#singBar{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;width:100%;max-width:100%;box-sizing:border-box;align-items:stretch}
+#singBar button{width:100%;min-width:0!important;max-width:100%;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 7px}
+#singBar button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#singBar svg.i{flex:0 0 auto}
+#sheet{width:min(510px,calc(100vw - 20px));max-width:calc(100vw - 20px);max-height:calc(100dvh - 20px);box-sizing:border-box;overflow:hidden}
+#sheet[open]{display:flex;flex-direction:column}
+#sheet .sheetHeading{flex:0 0 auto;min-width:0}
+#sheet #content{flex:1 1 auto;min-height:0;min-width:0;max-width:100%;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+#content>*,#content .box,#content .micCard,#content .routeCard,#content .takeCard{min-width:0;max-width:100%;box-sizing:border-box}
+#content .spread{flex-wrap:wrap;min-width:0}
+#content .group{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));width:100%;min-width:0}
+#content .group>*{min-width:0;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}
+#content .micPair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;min-width:0}
+#content .micPair button{min-width:0;width:100%;white-space:normal;overflow-wrap:anywhere}
+#content select,#content audio,#takePlayer{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+#content .takeCard h3,#content .routeCard h3{overflow-wrap:anywhere}
+#content .takeList{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;max-width:100%;max-height:min(42dvh,360px);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-right:2px;box-sizing:border-box}
+#content .takeList button{width:100%;min-width:0;max-width:100%;min-height:54px;box-sizing:border-box;overflow:hidden}
+#content .takeList span{min-width:0;flex:1 1 auto}
+#content .takeList strong,#content .takeList small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px) and (orientation:portrait){
+ #singBar{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:9px 0 11px}
+ #singBar #takesBtn{grid-column:1/-1;order:3;min-height:44px}
+ #singBar button{min-height:44px;font-size:14px}
+ #sheet{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);border-radius:19px}
+ #sheet #content{padding:15px 14px calc(20px + env(safe-area-inset-bottom));gap:13px}
+ #content .takeList{max-height:min(40dvh,340px)}
+}
+@media(max-width:380px) and (orientation:portrait){
+ #singBar{gap:6px}
+ #singBar button{font-size:13.5px;padding:0 4px;gap:5px}
+ #content .group{grid-template-columns:minmax(0,1fr)}
+ #content .micPair{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #singBar{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 0 8px}
+ #singBar #takesBtn{grid-column:auto;order:initial}
+ #singBar button{min-height:36px;font-size:13px;padding:0 6px}
+ #sheet{width:min(720px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 16px);border-radius:18px}
+ #sheet .sheetHeading{padding:10px 16px 8px}
+ #sheet #content{padding:12px 16px calc(16px + env(safe-area-inset-bottom));gap:11px}
+ #content .box{padding:11px;gap:9px}
+ #content .takeList{max-height:min(36dvh,240px)}
+ #content .takeList button{min-height:48px}
+}
+@media(min-width:641px) and (orientation:landscape){
+ #singBar{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #singBar #takesBtn{grid-column:auto}
+}
+
+#sheet #toast{align-self:center;max-width:calc(100% - 24px);box-sizing:border-box}
+#content .sl{grid-template-columns:minmax(64px,100px) minmax(0,1fr) minmax(48px,70px);min-width:0}
+#content .sl>*{min-width:0}
+@media(min-width:641px) and (max-width:840px) and (orientation:portrait){
+ #singBar{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #singBar #takesBtn{grid-column:1/-1;order:3;min-height:44px}
+}
+
 `;
 
 const HTML = `
@@ -563,7 +625,7 @@ const HTML = `
 <div class="hk-view" id="hkViewMain">
 <div class="ktv-tools ktv-only-practice" id="ktvPracticeTools"></div>
 <div class="ktv-tools ktv-only-settings" id="ktvSettingsTools"><button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button></div>
-<div class="ktv-note-panel ktv-only-record"><h3 style="margin:0 0 8px">⏺ 錄音</h3><p class="hk-note" style="margin:0">開麥唱歌、錄音室與我的錄音都在上方播放器下方；播放同一首歌即可錄製。</p></div>
+<div class="ktv-note-panel ktv-only-record"><h3 style="margin:0 0 8px">⏺ 錄音</h3><p class="hk-note" style="margin:0">開麥唱歌與錄音室在上方播放器下方，「我的錄音」整排放在下方；點開後作品列表在播放器下方框內捲動，不會超出頁面。</p></div>
 <div class="hk-grid">
  <div class="hk-main">
   <div id="hkOverlays" hidden>

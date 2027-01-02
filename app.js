@@ -856,20 +856,28 @@ function playQ(i = 0) {
   changeQ(a)
   choose(song(q.id), q.version, q.person)
 }
+const mandarinRandomPool = () =>
+  all().filter(
+    (s) =>
+      s.lang === '國語' &&
+      s.id !== now.id &&
+      (s.v?.[0] || s.v?.[1]) &&
+      !state.queue.some((q) => q.id === s.id),
+  )
 function fillRandomQueue(n = 2) {
   if (isGuest() || state.queue.length) return 0
-  const pool = all().filter((s) => s.id !== now.id && (s.v?.[0] || s.v?.[1]))
+  const pool = mandarinRandomPool()
   const picks = []
   while (pool.length && picks.length < n) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
   if (!picks.length) return 0
   changeQ(picks.map((s) => ({ id: s.id, person: '🎲 隨機', version: s.v?.[1] ? 1 : 0 })))
-  say('待唱已空，隨機抓 ' + picks.length + ' 首：' + picks.map((s) => s.title).join('、') + '（可切歌或在待唱移除取消）', 4200)
+  say('待唱已空，隨機抓 ' + picks.length + ' 首國語歌：' + picks.map((s) => s.title).join('、') + '（可切歌或在待唱移除取消）', 4200)
   return picks.length
 }
 function next(automatic = false) {
   if (state.queue.length) return playQ()
   if (automatic && opts.auto === 'manual') return say('待唱清單已唱完')
-  // 沒有待播歌曲時隨機抓兩首進待唱並播放，可隨時切歌或移除取消
+  // 沒有待播歌曲時隨機抓兩首國語歌進待唱並播放，可隨時切歌或移除取消
   if (fillRandomQueue(2)) return playQ()
   say('待唱清單已唱完')
 }
@@ -1411,7 +1419,7 @@ window.KTV_MAIN = {
 
 repaint()
 room.init()
-// 開頁若沒有已點歌曲，自動隨機墊兩首待唱（不自動播放目前歌曲）
+// 開頁若沒有已點歌曲，自動隨機墊兩首國語待唱（不自動播放目前歌曲）
 if (!isGuest() && !state.queue.length) fillRandomQueue(2)
 if (!location.hash.includes('join=') && !isGuest()) {
   const panel = entry.get('panel')
@@ -1508,7 +1516,7 @@ function settings() {
  ${select('defaultMode', '預設播放方式', { back: '伴唱優先 · 雙影片', orig: '原唱優先 · 雙影片', tv: 'TCL 電視 · 播放原唱，遙控器控制' }, opts.mode)}
  <p>TCL 模式會載入原唱影片，請用電視卡拉 OK 開關人聲。電視瀏覽器和 HDMI 是否適用取決於機型。若只有內建 App 支援，可改用雙版本。${link('https://support.google.com/youtube/answer/7437519?hl=zh-Hant', 'Premium 登入說明')}</p>
  ${slide('播放音量', 'deviceVol', opts.volume, 0, 100)}
- ${select('autoNext', '播完一首後', { next: '接續待唱，空了隨機抓兩首', wait: '等 5 秒再接播待唱', manual: '手動切歌', shuffle: '唱完待唱後隨機抓兩首' }, opts.auto)}
+ ${select('autoNext', '播完一首後', { next: '接續待唱，空了隨機抓兩首國語歌', wait: '等 5 秒再接播待唱', manual: '手動切歌', shuffle: '唱完待唱後隨機抓兩首國語歌' }, opts.auto)}
  ${select('repeat', '循環播放', { off: '不循環', one: '單曲循環', queue: '待唱清單循環' }, opts.repeat)}
  ${box('電視大字與遙控器方向鍵', 'big', opts.tv)}
  ${box('高對比', 'contrast', opts.contrast)}
@@ -1829,11 +1837,9 @@ function act(a, id = '', target) {
       next()
       break
     case 'random': {
-      const l = getList().filter((x) => x.id !== now.id)
-      enqueue(
-        (l.length ? l[Math.floor(Math.random() * l.length)] : songs[Math.floor(Math.random() * songs.length)])
-          .id,
-      )
+      const pool = mandarinRandomPool()
+      if (!pool.length) say('目前沒有可隨機點播的國語歌')
+      else enqueue(pool[Math.floor(Math.random() * pool.length)].id, false, '🎲 隨機')
       break
     }
     case 'fav':
