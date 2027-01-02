@@ -1,4 +1,4 @@
-// 好唱 KTV — 字幕伴唱模式（karaoke.js）
+// 好唱 KTV — 字幕伴唱（karaoke.js）：主畫面播放/字幕/音高評分＋曲庫點歌分頁
 // MV 單影片（YouTube IFrame 官方嵌入）＋ LRC 逐字導唱 ＋ 本機音檔去人聲
 // ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
 // 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
@@ -231,6 +231,13 @@ const CSS = `
 .hk-bar i{display:block;height:100%;background:#ffb340}
 .hk-qr{background:#fff;padding:10px;border-radius:12px;width:220px;height:220px}
 .hk-roomcode{font-size:34px;font-weight:900;letter-spacing:.18em;color:#ffb340}
+.hk-tabs{display:flex;gap:8px;padding:12px 0 2px;flex-wrap:wrap}
+.hk-tab{flex:1;min-width:150px;background:#1b1b33;color:#d8d5f2;border:1px solid #3f3f6e;border-radius:12px;padding:12px 14px;cursor:pointer;font-size:16px;font-weight:800}
+.hk-tab.active{background:#ffb340;color:#241a00;border-color:#ffb340}
+.hk-view[hidden]{display:none}
+#hkViewLibrary .hk-list{max-height:520px}
+#hkViewLibrary{padding-top:12px}
+body.hk-tv .hk-tabs,body.hk-tv #hkViewLibrary{display:none!important}
 body.hk-tv .hk-side{display:none}
 body.hk-tv .hk-grid{grid-template-columns:1fr;max-width:none}
 body.hk-tv .hk-line{font-size:64px!important}
@@ -243,10 +250,15 @@ const HTML = `
   <button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button>
   <button class="hk-btn" id="hkRoomBtn" type="button">包廂</button>
 </div>
+<nav class="hk-tabs" role="tablist" aria-label="字幕伴唱分頁">
+  <button class="hk-tab active" type="button" role="tab" aria-selected="true" data-hk-view="main">🎤 歡唱主畫面</button>
+  <button class="hk-tab" type="button" role="tab" aria-selected="false" data-hk-view="library">🎵 曲庫點歌 <span id="hkQueueBadge"></span></button>
+</nav>
+<div class="hk-view" id="hkViewMain">
 <div class="hk-grid">
  <div class="hk-main">
   <div class="hk-stage" id="hkStage">
-    <div class="hk-empty" id="hkEmpty">從右邊曲庫點歌，或貼上 YouTube 連結載入 MV<br>（官方嵌入播放，不下載影片）</div>
+    <div class="hk-empty" id="hkEmpty">從「曲庫點歌」分頁點歌，或在下方貼上 YouTube 連結載入 MV<br>（官方嵌入播放，不下載影片）</div>
     <div id="hkPlayerMount" style="width:100%;height:100%"></div>
     <audio id="hkAudio" controls style="display:none;width:100%"></audio>
   </div>
@@ -267,42 +279,12 @@ const HTML = `
     <div class="hk-beats" id="hkBeats"><span class="hk-note">節拍</span></div>
     <div class="hk-progress"><i id="hkBeatBar"></i></div>
   </div>
-  <div class="hk-panel hk-keep" id="hkQueuePanel">
-    <h3>📋 點歌佇列 <span class="hk-note" id="hkQueueInfo"></span></h3>
-    <div class="hk-list" id="hkQueue" style="max-height:220px"></div>
-    <div class="hk-row" style="margin-top:8px">
-      <button class="hk-btn" id="hkSkip" type="button">⏭ 下一首</button>
-      <button class="hk-btn" id="hkShuffle" type="button">🔀 隨機排序</button>
-      <button class="hk-btn" id="hkClearQueue" type="button">清空佇列</button>
-    </div>
-  </div>
   <div class="hk-panel" id="hkScoreCard" hidden>
     <h3>🏆 演唱成績單</h3>
     <div id="hkScoreBody"></div>
   </div>
  </div>
  <div class="hk-side">
-  <div class="hk-panel" id="hkLibraryPanel">
-    <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
-    <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
-    <div class="hk-row" id="hkCats" style="margin-top:8px"></div>
-    <div class="hk-list" id="hkSongs"></div>
-    <details style="margin-top:10px"><summary class="hk-note">＋ 新增歌曲到曲庫（存本機）／匯入匯出</summary>
-      <label>歌名</label><input type="text" id="hkNewTitle">
-      <label>歌手</label><input type="text" id="hkNewArtist">
-      <label>YouTube 連結（歌手 MV）</label><input type="text" id="hkNewUrl" placeholder="https://www.youtube.com/watch?v=…">
-      <label>分類</label><input type="text" id="hkNewCat" value="我的新增">
-      <div class="hk-row" style="margin-top:8px">
-        <button class="hk-btn primary" id="hkAddSong" type="button">加入曲庫</button>
-        <button class="hk-btn" id="hkExport" type="button">匯出 JSON</button>
-        <label class="hk-btn" style="margin:0">匯入 JSON<input type="file" id="hkImport" accept=".json,application/json" hidden></label>
-      </div>
-    </details>
-  </div>
-  <div class="hk-panel" id="hkRoomPanel" hidden>
-    <h3>🚪 包廂模式</h3>
-    <div id="hkRoomBody"></div>
-  </div>
   <div class="hk-panel">
     <h3>▶️ MV 單影片</h3>
     <div id="hkYtStatus" style="border:1px solid #2b2b44;border-radius:10px;padding:10px;margin-bottom:10px"></div>
@@ -393,6 +375,40 @@ const HTML = `
     <p class="hk-note">綜合音準 45%＋節拍 25%＋穩定度 20%＋覆蓋率 10%（缺項自動重新配權），等級 S≥90、A≥80、B≥65、C&lt;65。唱完整首自動結算。</p>
   </div>
  </div>
+</div>
+</div>
+<div class="hk-view" id="hkViewLibrary" hidden>
+  <p class="hk-note" style="margin:0 0 12px">搜尋歌手姓名或歌曲名稱點歌；按「▶ 播放」會切回歡唱主畫面。點歌佇列與包廂手機點歌也在本分頁。</p>
+  <div class="hk-panel" id="hkLibraryPanel">
+    <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
+    <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
+    <div class="hk-row" id="hkCats" style="margin-top:8px"></div>
+    <div class="hk-list" id="hkSongs"></div>
+    <details style="margin-top:10px"><summary class="hk-note">＋ 新增歌曲到曲庫（存本機）／匯入匯出</summary>
+      <label>歌名</label><input type="text" id="hkNewTitle">
+      <label>歌手</label><input type="text" id="hkNewArtist">
+      <label>YouTube 連結（歌手 MV）</label><input type="text" id="hkNewUrl" placeholder="https://www.youtube.com/watch?v=…">
+      <label>分類</label><input type="text" id="hkNewCat" value="我的新增">
+      <div class="hk-row" style="margin-top:8px">
+        <button class="hk-btn primary" id="hkAddSong" type="button">加入曲庫</button>
+        <button class="hk-btn" id="hkExport" type="button">匯出 JSON</button>
+        <label class="hk-btn" style="margin:0">匯入 JSON<input type="file" id="hkImport" accept=".json,application/json" hidden></label>
+      </div>
+    </details>
+  </div>
+  <div class="hk-panel hk-keep" id="hkQueuePanel">
+    <h3>📋 點歌佇列 <span class="hk-note" id="hkQueueInfo"></span></h3>
+    <div class="hk-list" id="hkQueue" style="max-height:220px"></div>
+    <div class="hk-row" style="margin-top:8px">
+      <button class="hk-btn" id="hkSkip" type="button">⏭ 下一首</button>
+      <button class="hk-btn" id="hkShuffle" type="button">🔀 隨機排序</button>
+      <button class="hk-btn" id="hkClearQueue" type="button">清空佇列</button>
+    </div>
+  </div>
+  <div class="hk-panel" id="hkRoomPanel" hidden>
+    <h3>🚪 包廂模式</h3>
+    <div id="hkRoomBody"></div>
+  </div>
 </div>`;
 
 /* ================= 狀態與工具 ================= */
@@ -565,6 +581,7 @@ function renderSongs() {
 function saveQueue() { store.set("queue", S.queue); renderQueue(); broadcast({ type: "queue", queue: S.queue.map(publicSong), now: publicSong(S.nowPlaying) }); }
 function renderQueue() {
   const el = $("hkQueue"); if (!el) return;
+  const badge = $("hkQueueBadge"); if (badge) badge.textContent = S.queue.length ? `（待唱 ${S.queue.length}）` : "";
   $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
   el.innerHTML = S.queue.length ? S.queue.map((s, i) => `
     <div class="hk-song"><div class="t"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category || "")}</small></div>
@@ -585,7 +602,7 @@ function requestQueue(song) {
 function requestPlay(song) {
   if (!song) return;
   if (S.role === "phone" && S.roomCode) { broadcast({ type: "request-play", song: publicSong(song) }); toast(`已送出播放：${song.title}`); }
-  else loadSong(song);
+  else { loadSong(song); showHkView("main"); }
 }
 
 /* ================= LRC 字幕導唱 ================= */
@@ -949,8 +966,8 @@ function setRole(role, code) {
   joinRoom(code, role);
   document.body.classList.toggle("hk-tv", role === "tv");
   document.body.classList.toggle("hk-phone", role === "phone");
-  if (role === "tv") document.documentElement.requestFullscreen?.().catch(() => {});
-  if (role === "phone") toast("手機點歌模式：在曲庫搜尋歌手/歌名，點「＋點歌」送到包廂。");
+  if (role === "tv") { showHkView("main"); document.documentElement.requestFullscreen?.().catch(() => {}); }
+  if (role === "phone") { showHkView("library"); toast("手機點歌模式：在曲庫分頁搜尋歌手/歌名，點「＋點歌」送到包廂。"); }
 }
 
 /* ================= 主迴圈 ================= */
@@ -1022,14 +1039,27 @@ function renderYtStatus() {
   if (recheck) recheck.onclick = () => window.open("https://www.youtube.com", "_blank", "noopener");
   if (clear) clear.onclick = () => { store.set("ytConfirmed", null); renderYtStatus(); };
 }
+function showHkView(name) {
+  const main = $("hkViewMain"), lib = $("hkViewLibrary");
+  if (!main || !lib) return;
+  const isLib = name === "library";
+  main.hidden = isLib; lib.hidden = !isLib;
+  document.querySelectorAll("[data-hk-view]").forEach((b) => {
+    const on = b.dataset.hkView === name;
+    b.classList.toggle("active", on); b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  try { history.replaceState(null, "", isLib ? "#ktv-library" : "#ktv-main"); } catch {}
+  if (isLib && !S.library.length) buildLibrary();
+}
 function bind() {
   renderYtStatus();
+  document.querySelectorAll("[data-hk-view]").forEach((b) => b.onclick = () => showHkView(b.dataset.hkView));
   $("hkTvBtn").onclick = () => {
     const on = document.body.classList.toggle("hk-tv");
     if (on) document.documentElement.requestFullscreen?.().catch(() => {});
     else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   };
-  $("hkRoomBtn").onclick = () => { renderRoom(); $("hkRoomPanel").scrollIntoView({ behavior: "smooth" }); };
+  $("hkRoomBtn").onclick = () => { showHkView("library"); renderRoom(); $("hkRoomPanel").scrollIntoView({ behavior: "smooth" }); };
   // 曲庫
   $("hkSearch").oninput = renderSongs;
   $("hkAddSong").onclick = () => {
@@ -1168,6 +1198,7 @@ function init() {
   openKaraoke();
   const params = new URLSearchParams(location.search);
   const code = params.get("karaoke-room"), role = params.get("karaoke-role");
+  if (location.hash === "#ktv-library") showHkView("library");
   if (code) setRole(role === "tv" || role === "phone" ? role : "host", code.toUpperCase());
 }
 if (typeof document !== "undefined") {
