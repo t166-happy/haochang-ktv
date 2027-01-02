@@ -16,7 +16,7 @@
 <link rel="preload" href="assets/stage.webp" as="image">
 <link rel="preconnect" href="https://www.youtube.com">
 <link rel="preconnect" href="https://i.ytimg.com">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <header><div class="wrap bar">
@@ -107,8 +107,8 @@
 <dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheetHeading"><h2 id="sheetTitle"></h2><button title="關閉" data-go="close" class="icon" data-icon="X"></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
-<script type="module" src="app.js?v=26"></script>
-<script type="module" src="karaoke.js?v=41"></script>
+<script type="module" src="app.js?v=27"></script>
+<script type="module" src="karaoke.js?v=42"></script>
 <script src="supabase-ktv.js?v=2"></script>
 <script src="ktv-cloud.js?v=1"></script>
 <script>
@@ -119,7 +119,7 @@ if ("serviceWorker" in navigator) {
   });
   addEventListener("load", async () => {
     try {
-      const reg = await navigator.serviceWorker.register("sw.js?v=42", { updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register("sw.js?v=43", { updateViaCache: "none" });
       await reg.update();
       setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });

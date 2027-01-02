@@ -1301,9 +1301,11 @@ async function autoFetchLyrics(song, force = false) {
   if (!song?.title) return;
   const key = "autoLrc4-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
   const token = ++autoLrcToken;
-  // v40 緩衝修復：切歌瞬間影片正緩衝，歌詞三來源並行搜尋＋翻譯會搶
-  // 手機頻寬讓影片更卡。快取歌詞立刻套用；需連網搜尋時延後 6 秒，
-  // 等影片先播順再找歌詞（手動按自動找歌詞 force 時不延後）。
+  // v43 緩衝修復：切歌瞬間影片正緩衝，歌詞搜尋＋翻譯會搶手機頻寬
+  // 讓影片更卡（v42 換歌詞快取版號後每首都要重搜，更明顯）。快取
+  // 歌詞立刻套用；需連網搜尋時延後 15 秒等影片播順，且三來源改
+  // 依序查詢、找到可用同步歌詞就停，不再三路並行搶頻寬
+  // （手動按自動找歌詞 force 時不延後）。
   if (!force) {
     const cached0 = store.get(key, null);
     if (cached0?.lrc) {
@@ -1313,7 +1315,7 @@ async function autoFetchLyrics(song, force = false) {
       if (info) info.textContent = `✅ 已自動匯入歌詞（快取・繁體中文・${cached0.source || "公開歌詞來源"}）：${song.title}`;
       return;
     }
-    await new Promise((r) => setTimeout(r, 6000));
+    await new Promise((r) => setTimeout(r, 15000));
     if (token !== autoLrcToken) return;
   }
   // 優先引用資料庫中已調整秒數的歌詞（存入時已是 Google 翻譯繁體中文）
@@ -1363,13 +1365,17 @@ async function autoFetchLyrics(song, force = false) {
     { name: "Lastwave Lyrics 同步歌詞（clashgram.org）", url: "https://clashgram.org/api/search?" + q1, headers: { "X-Client-ID": "haochang-ktv" } },
   ];
   try {
-    const settled = await Promise.allSettled(sources.map((s) => fetchJson(s.url, s.headers)));
-    if (token !== autoLrcToken) return;
     const candidates = [];
-    settled.forEach((r, i) => {
-      if (r.status !== "fulfilled" || !Array.isArray(r.value)) return;
-      for (const x of r.value) candidates.push({ x, source: sources[i].name, sc: scoreOf(x) });
-    });
+    for (const s of sources) {
+      try {
+        const value = await fetchJson(s.url, s.headers);
+        if (token !== autoLrcToken) return;
+        if (Array.isArray(value)) for (const x of value) candidates.push({ x, source: s.name, sc: scoreOf(x) });
+      } catch { /* 單一來源失敗就查下一個 */ }
+      // 已有高分同步歌詞就不必再查其他來源，省頻寬給影片
+      if (candidates.some((c) => c.x.syncedLyrics && c.sc >= 60)) break;
+    }
+    if (token !== autoLrcToken) return;
     const synced = candidates.filter((c) => c.x.syncedLyrics && parseLRC(c.x.syncedLyrics).lines.length >= 4)
       .filter((c) => !(dur > 30 && c.x.duration && Math.abs(c.x.duration - dur) > 25))
       .sort((a, b) => b.sc - a.sc);

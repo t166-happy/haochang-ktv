@@ -2348,3 +2348,12 @@ html,body{overflow-y:auto;touch-action:pan-y}
 @keyframes soundGatePulse{from{box-shadow:0 10px 34px rgba(0,0,0,.55),0 0 0 3px rgba(255,255,255,.35)}to{box-shadow:0 10px 40px rgba(255,46,126,.75),0 0 0 6px rgba(255,255,255,.55)}}
 @media (prefers-reduced-motion:reduce){.stage #soundGate{animation:none}}
 @media (orientation:landscape) and (max-height:500px){.stage #soundGate{bottom:12%;padding:10px 22px;font-size:18px}}
+
+
+/* v43 緩衝修復：YouTube 已不支援程式設定畫質（setPlaybackQuality 為
+   no-op），自適應畫質依播放器 iframe 內部尺寸決定。手機上把 iframe
+   內部尺寸縮為 72% 再以 transform 放大回舞台大小，YouTube 會選較低
+   畫質串流、較不易轉圈；顯示大小不變。桌面/TV 維持原始尺寸。 */
+@media(max-width:900px){
+ body:not(.hk-tv) .stage #mount iframe{width:72%!important;height:72%!important;transform:scale(1.3889);transform-origin:top left}
+}

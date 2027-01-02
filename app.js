@@ -505,21 +505,11 @@ let player = null,
   stallRetries = 0,
   stallLastT = -1,
   stallLastMove = 0
-// 網速慢或省流量時主動降畫質，避免 YouTube 一直轉圈緩衝
-function suggestedQuality() {
-  // v40 緩衝根源：iPhone Safari/PWA 沒有 navigator.connection，舊版回傳
-  // undefined，嵌入播放器依 Retina 舞台尺寸用高畫質（1080p）播，手機
-  // 頻寬/CPU 跟不上就一直轉圈；YouTube App 有自適應畫質所以沒事。
-  // 改為永遠給畫質上限：手機/小螢幕 480p、桌面/TV 720p，KTV 看 MV 足夠。
-  const c = navigator.connection
-  if (c?.saveData || /(^|-)2g$/.test(c?.effectiveType || '')) return 'small'
-  if (c?.effectiveType === '3g') return 'medium'
-  const smallScreen = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches
-  return smallScreen ? 'large' : 'hd720'
-}
-function applyQuality(q = suggestedQuality()) {
-  try { player?.setPlaybackQuality?.(q) } catch {}
-}
+// v43 緩衝根源更正：YouTube 自 2019 起 setPlaybackQuality 為 no-op、
+// suggestedQuality/vq 一律忽略（官方 IFrame API revision history），v40 的
+// 「畫質上限」從未生效，只是安慰劑。真正能影響自適應畫質的是播放器
+// iframe 的內部尺寸，改由 style.css 在手機上縮小內部尺寸再放大顯示，
+// 讓 YouTube 自適應選較低畫質；程式不再呼叫任何畫質 API。
 function resetStall() {
   stallRetries = 0
   stallLastT = -1
@@ -652,8 +642,9 @@ function ensureAudible(force = false) {
         if (wantPlay || playing) showSoundGate(true)
         return false
       }
-      player.unMute()
-      player.setVolume(opts.volume)
+      // 只在真的被靜音/音量不對時才動播放器，避免緩衝中反覆下指令
+      if (isM) player.unMute()
+      if (player.getVolume?.() !== opts.volume) player.setVolume(opts.volume)
       // unMute 後驗證：若仍被靜音（瀏覽器擋下），顯示大按鈕兜底
       setTimeout(() => {
         try {
@@ -800,8 +791,7 @@ async function load(start = 0, auto = true, manual = false) {
   let id = videoID()
   if (!id) return warn('沒有這個版本，請重新挑選。')
   try {
-    const quality = suggestedQuality()
-    const params = { videoId: id, startSeconds: Math.max(0, start), suggestedQuality: quality }
+    const params = { videoId: id, startSeconds: Math.max(0, start) }
     // 同一支影片已在緩衝/播放且位置相近時不要重載，重載只會讓轉圈重來
     if (ready && auto && player.getVideoData?.()?.video_id === id && Math.abs(pos() - start) < 2) {
       wantPlay = true
@@ -842,7 +832,6 @@ async function load(start = 0, auto = true, manual = false) {
         fs: 1,
         cc_lang_pref: 'zh-Hant',
         hl: 'zh-TW',
-        vq: suggestedQuality(),
         ...(opts.cc ? { cc_load_policy: 1 } : {}),
         start: Math.floor(start),
       },
@@ -853,7 +842,6 @@ async function load(start = 0, auto = true, manual = false) {
           clearProblem()
           setVol()
           // playerVars.start 已指定起點，再 seekTo 會丟棄已緩衝內容造成轉圈，故不重複 seek
-          applyQuality()
           if (wantPlay) { player.playVideo(); scheduleAudible() }
           else if (start > 0) player.pauseVideo()
           if (wantPlay)
@@ -867,14 +855,13 @@ async function load(start = 0, auto = true, manual = false) {
           if (actual && actual !== videoID()) return
           playerState = e.data
           if (e.data === 1) {
-            applyQuality()
             played()
             scheduleAudible()
             setTimeout(checkMuted, 600)
           }
           if (e.data === 3) {
-            // 緩衝中：保留 wantPlay，由看門狗逾時救援，不要當成暫停
-            applyQuality(stallRetries ? 'small' : suggestedQuality())
+            // 緩衝中：保留 wantPlay，不要當成暫停，也不要介入播放器
+            // （暫停/重載/改畫質都會丟棄已緩衝內容、讓轉圈重來）
             playing = false
             if (!stallLastMove) stallLastMove = Date.now()
             scheduleAudible()
@@ -1540,49 +1527,28 @@ let lastSaved = 0, lastMuteCheck = 0
 setInterval(() => {
   if (!started || isGuest() || curError) return
   const t = pos()
-  // 緩衝看門狗：想播放但進度 8 秒沒前進（轉圈）時自動救援
+  // 緩衝看門狗 v43：只觀察、不介入。舊版每 5 秒降畫質（no-op）→暫停→
+  // loadVideoById 重載，暫停與重載都會丟棄已緩衝內容、阻止 YouTube
+  // 自適應降畫質學習，是「改完又緩衝」的主因。現在讓 YouTube 自己
+  // 自適應：卡住 12 秒只提示，35 秒才顯示重試選項，且不停止播放、
+  // 不改 wantPlay，影片自行恢復時 played() 會自動清除提示。
   if (!now.local && ready && wantPlay && !document.hidden) {
-    // 進度前進超過 1 秒才算真的在播；微爬（緩衝中時間慢慢跳）也算卡住
     if (t - stallLastT > 1 || t < stallLastT - 1) {
       stallLastT = t
       stallLastMove = Date.now()
-      if (playing) stallRetries = 0
-    } else if (stallLastMove && Date.now() - stallLastMove > 5000 && (playerState === 3 || playing)) {
-      stallRetries++
-      stallLastMove = Date.now()
-      stallLastT = t
-      try {
-        if (stallRetries === 1) {
-          // 先降畫質＋續播，不重載（重載會丟棄已緩衝內容、轉圈重來）
-          applyQuality('small')
-          ensureAudible()
-          player.playVideo()
-          scheduleAudible()
-          say('緩衝較久，已降低畫質繼續播放…')
-        } else if (stallRetries === 2) {
-          // 短暫停讓緩衝追上，再以低畫質續播
-          player.pauseVideo()
-          say('緩衝追趕中，馬上繼續…')
-          setTimeout(() => {
-            if (!wantPlay || now.local || !ready) return
-            applyQuality('small')
-            ensureAudible()
-            player.playVideo()
-            scheduleAudible()
-          }, 1200)
-        } else if (stallRetries === 3) {
-          player.loadVideoById({ videoId: videoID(), startSeconds: Math.max(0, t), suggestedQuality: 'small' })
-          ensureAudible()
-          scheduleAudible()
-          say('重新連接 YouTube 播放…')
-        } else {
-          wantPlay = false
-          warn('YouTube 一直緩衝播不了。請檢查網路（換 Wi-Fi／行動網路），或按重試、換版本、下一首。')
-        }
-      } catch {}
+      stallRetries = 0
+    } else if (stallLastMove && playerState === 3) {
+      const stuck = Date.now() - stallLastMove
+      if (stuck > 35000 && stallRetries < 2) {
+        stallRetries = 2
+        warn('YouTube 緩衝較久，仍在嘗試播放中。可稍候，或按重試、換版本、下一首。')
+      } else if (stuck > 12000 && stallRetries < 1) {
+        stallRetries = 1
+        say('緩衝中，YouTube 正在自動調整畫質，請稍候…')
+      }
     }
   }
-  if (playing && Date.now() - lastMuteCheck > 1000) { lastMuteCheck = Date.now(); checkMuted() }
+  if (playing && Date.now() - lastMuteCheck > 5000) { lastMuteCheck = Date.now(); checkMuted() }
   updateSongOverlay()
   if (playing && t > 0) lastPlay = t
   if ($('#syncTime')) $('#syncTime').textContent = time(t)
