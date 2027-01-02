@@ -779,6 +779,8 @@ function choose(s, choice, person = '', start = 0, backwards = false, auto = tru
   ab = [null, null]
   lead = null
   load(start, auto)
+  // 沒有已點歌曲時自動墊兩首待唱（可切歌或在待唱移除取消；客人模式不觸發）
+  if (!state.queue.length) fillRandomQueue(2)
   if (innerWidth <= 840 && !document.fullscreenElement) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 function switchTo(to, ask = true, fromLead = false) {
@@ -1409,6 +1411,8 @@ window.KTV_MAIN = {
 
 repaint()
 room.init()
+// 開頁若沒有已點歌曲，自動隨機墊兩首待唱（不自動播放目前歌曲）
+if (!isGuest() && !state.queue.length) fillRandomQueue(2)
 if (!location.hash.includes('join=') && !isGuest()) {
   const panel = entry.get('panel')
   if (panel === 'premium') premium()

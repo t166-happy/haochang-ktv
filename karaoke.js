@@ -491,6 +491,38 @@ body.hk-tv #ktvRoomEntry{display:none!important}
  #ktvRoomEntry .hk-roomcode{font-size:24px}
 }
 
+
+/* ===== 全面檢視修復：所有分頁直屏/橫屏不重疊 ===== */
+main.wrap>*{flex:0 0 auto;min-width:0;width:100%;box-sizing:border-box}
+main .left,main .browser,#hkOverlay{max-width:1020px;margin-left:auto;margin-right:auto;box-sizing:border-box}
+#hkOverlay{margin-top:0}
+#ktvRoomEntry{position:static;flex:0 0 auto}
+#hkRoomPanel{display:none!important}
+#ktvLibraryTools [data-go="room"]{display:none!important}
+body[data-ktv-tab="library"] #ktvQueueBelow{display:none!important}
+.browser{overflow:hidden}
+.results{overscroll-behavior:contain;min-height:0}
+.hk-view,.hk-panel,.hk-grid,.hk-main{min-width:0;max-width:100%;box-sizing:border-box}
+.hk-panel{overflow-wrap:anywhere}
+.hk-row>*{min-width:0}
+.hk-btn{white-space:normal;text-align:center}
+.hk-inline input,.hk-inline select,.hk-inline textarea{max-width:100%}
+main.wrap{padding-bottom:calc(110px + env(safe-area-inset-bottom))}
+.bottombar{z-index:80}
+#toast{z-index:140;bottom:calc(env(safe-area-inset-bottom) + 96px)}
+dialog{max-width:calc(100vw - 20px);max-height:92dvh;box-sizing:border-box}
+@media(orientation:portrait){
+ .results{max-height:56dvh}
+ .hk-list{max-height:52dvh}
+ .ktv-room-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .results{max-height:44dvh}
+ .hk-list{max-height:40dvh}
+ #ktvRoomEntry{padding:8px 12px}
+ .ktv-room-grid{grid-template-columns:minmax(0,180px) minmax(0,1fr)}
+ main.wrap{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+}
 `;
 
 const HTML = `
@@ -1356,7 +1388,7 @@ function bindRoomPanel(prefix) {
 }
 function renderRoom() {
   const panel = $("hkRoomPanel"); if (!panel) return;
-  panel.hidden = false;
+  panel.hidden = true; // 包廂區只保留分頁下方常駐入口，避免曲庫內再出現一份與歌曲列表重疊/重複
   const roleLabel = ROOM_ROLE_LABEL[S.role] || S.role;
   const roleEl = $("hkRole");
   if (roleEl) roleEl.textContent = S.roomCode ? `・✅ 已開包廂 ${S.roomCode}（${roleLabel}）` : "・尚未開包廂";
