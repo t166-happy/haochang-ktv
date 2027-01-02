@@ -369,6 +369,49 @@ header .bar{justify-content:center}
 .console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
 .hk-overlay-tools{padding-bottom:4px}
 }
+
+/* ===== 全面版面檢視修復（直屏/橫屏/全分頁） ===== */
+html,body{overflow-x:hidden}
+img,canvas,video,iframe{max-width:100%}
+.hk-tab{flex:1 1 0;min-width:0}
+.hk-qr{width:min(220px,70vw);height:auto;aspect-ratio:1;box-sizing:border-box}
+.hk-song{flex-wrap:wrap}
+.hk-song .t{flex:1 1 140px}
+.hk-row>input[type=text],.hk-row>input[type=search],.hk-row>select{flex:1 1 160px;min-width:0}
+.chips button{flex:0 0 auto}
+dialog{max-width:96vw;box-sizing:border-box}
+@media(max-width:640px){
+.browser{min-height:0}
+nav button{flex:1 1 0;min-width:0;font-size:14px;padding:0 2px}
+.song{padding:8px 6px;gap:4px}
+.art{width:44px;height:44px}
+.hk-panel{padding:12px}
+.hk-grade{font-size:48px}
+.hk-big{font-size:24px}
+.hk-roomcode{font-size:28px}
+#content{padding:16px}
+.sheetHeading{padding:12px 16px}
+.bottombar{box-sizing:border-box}
+.bottombar button{min-width:0}
+.playingMeta{flex-wrap:wrap;gap:6px}
+#info{overflow-wrap:anywhere}
+}
+@media(max-height:520px) and (orientation:landscape){
+header .bar{height:44px}
+#brand{font-size:20px}
+#brand img{width:30px;height:30px}
+main.wrap{padding-top:6px}
+.stage{width:min(100%,calc((100dvh - 196px)*16/9));margin:0 auto;min-height:0}
+.browser{height:auto;min-height:0;position:static}
+.results{max-height:calc(100dvh - 230px)}
+.hk-panel{padding:10px}
+dialog{max-height:94dvh}
+.console .controls{gap:4px}
+.console .duo button{padding:0 8px;font-size:13px}
+#singBar{padding:6px 0 8px}
+.hk-grid{padding:8px 0}
+}
+
 `;
 
 const HTML = `
