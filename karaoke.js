@@ -231,14 +231,14 @@ const CSS = `
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
 .hk-lyrics{position:absolute;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;z-index:5;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:2px 10px 5px;text-align:center;text-shadow:none}
 .hk-lyrics[hidden]{display:none}
-.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:62px;top:auto;width:auto;height:54px;z-index:4;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:0 10px}
+.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:40px;top:auto;width:auto;height:54px;z-index:4;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:0 10px}
 .hk-pitch-overlay[hidden]{display:none}
 .hk-pitch-overlay canvas{width:100%;height:60px;display:block;background:transparent!important;border:0}
 .hk-overlay-tools{position:static!important;inset:auto!important;width:auto!important;height:auto!important;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;margin:0;padding:0 0 10px;background:transparent}
 #stage .hk-overlay-tools{display:none!important}
 #stage .hk-lyrics,#stage .hk-pitch-overlay{inset:auto;left:0;right:0;width:auto}
 #stage .hk-lyrics{bottom:0;height:auto}
-#stage .hk-pitch-overlay{bottom:62px;height:54px}
+#stage .hk-pitch-overlay{bottom:40px;height:54px}
 .hk-overlay-tools button{flex:0 0 auto!important;align-self:center;width:auto!important;height:28px!important;min-height:28px!important;max-height:28px;background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:0 10px;font-size:11px;line-height:1;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 body.hk-tv .hk-overlay-tools{display:none}
@@ -246,6 +246,7 @@ body.hk-tv .hk-overlay-tools{display:none}
 #songOverlay,#lyrics{text-shadow:0 2px 8px #000,0 0 3px #000}
 /* 遮罩只顯示必要資訊：歌詞、音準線條、歌名 */
 .hk-lyrics .hk-progress{display:none}
+#lyrics{display:none!important} /* 避免主播放器舊字幕與導唱重複成兩行 */
 #songOverlay span,.hk-song-overlay span{display:none}
 .hk-song-overlay{position:absolute;top:8px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
 .hk-song-overlay[hidden]{display:none}
@@ -258,7 +259,7 @@ body.hk-tv .hk-overlay-tools{display:none}
 @media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
 .hk-line{font-weight:800;line-height:1.3;letter-spacing:.02em;word-break:break-all;color:#fff;min-height:1.3em;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.95)) drop-shadow(0 0 2px rgba(0,0,0,.9))}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
-.hk-next{opacity:.92;margin-top:2px;color:#fff}
+.hk-next{display:none!important} /* 導唱只顯示一行：藍色逐字覆蓋白字，不顯示下一句 */
 .hk-progress{height:5px;background:#2b2b44;border-radius:3px;margin-top:12px;overflow:hidden}
 .hk-progress i{display:block;height:100%;background:#ffb340;width:0}
 .hk-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
@@ -361,11 +362,11 @@ header .bar{justify-content:center}
 @media(max-height:520px) and (orientation:landscape){
 .ktv-tabs{padding:4px 0;gap:4px}
 .ktv-tab{font-size:12px;padding:5px 2px;border-radius:9px}
-#stage .hk-pitch-overlay{bottom:56px;height:36px}
+#stage .hk-pitch-overlay{bottom:34px;height:36px}
 .hk-pitch-overlay canvas,#hkPitch{height:36px}
 .hk-lyrics{padding:2px 12px calc(4px + env(safe-area-inset-bottom))}
 .hk-line{font-size:18px;line-height:1.25;min-height:1.25em}
-.hk-next{display:flex;opacity:.92}
+.hk-next{display:none!important}
 .hk-song-overlay{top:6px;right:calc(6px + env(safe-area-inset-right));max-width:46%}
 .hk-song-overlay>div{padding:4px 8px;font-size:12.5px}
 .console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
@@ -923,40 +924,37 @@ function applyLrc(text) {
 function renderLyrics(t, force = false) {
   const lines = S.lrc.lines;
   const lineEl = $("hkLine"), nextEl = $("hkNext");
-  if (!lines.length) { if (force) { lineEl.textContent = "尚未載入歌詞（右側貼上 LRC）"; nextEl.textContent = ""; } return; }
+  if (nextEl) { nextEl.textContent = ""; nextEl.style.display = "none"; } /* 只顯示一行，不再上下兩行同一句 */
+  if (!lines.length) { if (force) lineEl.textContent = "尚未載入歌詞（右側貼上 LRC）"; return; }
   const tt = t - S.offset;
   let idx = -1;
   for (let i = 0; i < lines.length; i++) { if (tt >= lines[i].start) idx = i; else break; }
   const idxEff = Math.max(0, idx);
-  /* 上下兩行交替定位：下一句白字所在位置，唱到時導唱（藍）直接重疊對齊同一位置，不跳行 */
-  const slots = [lineEl, nextEl];
-  const curEl = slots[idxEff % 2], nextSlotEl = slots[1 - (idxEff % 2)];
   if (idx !== S.curLine || force) {
     S.curLine = idx;
     const cur = lines[idxEff];
-    /* 字體適中不遮影片：依舞台寬度縮放，長句再縮小；兩行同字級對齊 */
     const stageW = $("hkLyricsOverlay")?.clientWidth || window.innerWidth || 390;
     const tv = document.body.classList.contains("hk-tv");
     const landscape = (window.innerWidth > window.innerHeight && window.innerHeight <= 520) || document.querySelector("#theater.landscapeFake");
     let size = Math.min(S.font, Math.max(17, stageW * (tv ? 0.045 : 0.052)));
-    if (landscape && !tv) size = Math.min(size, 19); /* 橫屏高度有限：字體適中、兩行不遮影片 */
-    const longest = Math.max(cur.text.length, (lines[idxEff + 1]?.text || "").length, 1);
+    if (landscape && !tv) size = Math.min(size, 19);
+    const longest = Math.max(cur.text.length, 1);
     if (longest > 13) size = Math.max(15, size * 13 / longest);
-    for (const el of slots) el.style.fontSize = Math.round(size) + "px";
-    curEl.classList.remove("hk-next"); nextSlotEl.classList.add("hk-next");
-    curEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
-    nextSlotEl.textContent = lines[idxEff + 1]?.text || "";
+    lineEl.style.fontSize = Math.round(size) + "px";
+    lineEl.classList.remove("hk-next");
+    /* 單行逐字：同一位置白字底，唱到處以藍色漸層覆蓋逐字變藍 */
+    lineEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
   }
   const cur = lines[idxEff];
   if (!cur) return;
-  const spans = curEl.querySelectorAll(".w");
+  const spans = lineEl.querySelectorAll(".w");
   cur.words.forEach((w, i) => {
     const p = Math.max(0, Math.min(1, (tt - w.start) / Math.max(0.05, w.end - w.start))) * 100;
     const el = spans[i]; if (!el) return;
-    el.style.backgroundImage = `linear-gradient(90deg, ${S.sung} ${p}%, ${S.unsung} ${p}%)`;
+    el.style.backgroundImage = `linear-gradient(90deg, #00d4ff ${p}%, #ffffff ${p}%)`;
   });
   const lp = Math.max(0, Math.min(1, (tt - cur.start) / Math.max(0.1, cur.end - cur.start))) * 100;
-  $("hkLineBar").style.width = lp + "%";
+  const bar = $("hkLineBar"); if (bar) bar.style.width = lp + "%";
 }
 
 /* ================= 本機音檔去人聲（Web Audio 聲道相消） ================= */
