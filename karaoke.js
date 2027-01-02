@@ -237,6 +237,15 @@ const CSS = `
 .hk-overlay-tools{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:6px}
 .hk-overlay-tools button{background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;backdrop-filter:blur(4px)}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
+.hk-song-overlay{position:absolute;top:44px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
+.hk-song-overlay[hidden]{display:none}
+.hk-song-overlay>div{background:linear-gradient(135deg,rgba(0,0,0,.62),rgba(20,12,38,.78));border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(5px);overflow-wrap:anywhere}
+.hk-song-overlay span{color:#ffb340;font-weight:800;margin-right:8px;white-space:nowrap}
+.hk-song-overlay .hk-song-next{border-color:#ffb340;background:linear-gradient(135deg,rgba(90,45,0,.78),rgba(20,12,38,.85))}
+.hk-song-overlay .hk-song-next[hidden]{display:none}
+.hk-song-overlay.ending .hk-song-next{animation:hkNextPulse 1s ease-in-out infinite alternate}
+@keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
+@media(max-width:640px){.hk-song-overlay{top:42px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
 .hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
 .hk-next{opacity:.55;margin-top:8px;font-size:.62em}
@@ -307,6 +316,7 @@ const HTML = `
       <button type="button" id="hkToggleLyrics" class="active" title="字幕遮罩顯示/隱藏">字幕遮罩</button>
       <button type="button" id="hkTogglePitch" class="active" title="音高橫線覆蓋顯示/隱藏">音高覆蓋</button>
     </div>
+    <div class="hk-song-overlay" id="hkSongOverlay" hidden aria-live="polite"><div><span>🎤 演唱中</span><strong id="hkOverlayNow"></strong></div><div class="hk-song-next" id="hkOverlayNextWrap" hidden><span id="hkOverlayNextLabel">⏭ 下一首</span><strong id="hkOverlayNext"></strong></div></div>
     <div class="hk-pitch-overlay" id="hkPitchOverlay"><canvas id="hkPitch" width="900" height="190"></canvas></div>
     <div class="hk-lyrics" id="hkLyricsOverlay" aria-live="off">
       <div class="hk-line" id="hkLine">尚未載入歌詞</div>
@@ -500,6 +510,30 @@ function isPlaying() {
   if (S.source === "local") { const a = $("hkAudio"); return a && !a.paused && !a.ended; }
   try { return S.player?.getPlayerState?.() === 1; } catch { return false; }
 }
+function getDuration() {
+  if (S.source === "local") return $("hkAudio")?.duration || 0;
+  try { return S.player?.getDuration?.() || 0; } catch { return 0; }
+}
+function updateSongOverlay() {
+  const el = $("hkSongOverlay"); if (!el) return;
+  const cur = S.nowPlaying;
+  el.hidden = !cur;
+  if (!cur) return;
+  const total = getDuration(), remain = total > 0 ? total - getTime() : Infinity;
+  const nxt = S.queue[0] || null;
+  const ending = !!nxt && total > 20 && remain <= 15 && remain >= -1;
+  const nowText = cur.title + (cur.artist ? " / " + cur.artist : "");
+  const nextText = nxt ? nxt.title + (nxt.artist ? " / " + nxt.artist : "") : "";
+  const nextLabel = ending ? `⏭ 下一首（${Math.max(0, Math.ceil(remain))} 秒）` : "⏭ 下一首";
+  const sig = [nowText, ending ? nextText : "", nextLabel].join("|");
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.classList.toggle("ending", ending);
+  $("hkOverlayNow").textContent = nowText;
+  $("hkOverlayNextWrap").hidden = !ending;
+  $("hkOverlayNextLabel").textContent = nextLabel;
+  $("hkOverlayNext").textContent = nextText;
+}
 function seekTo(t) {
   if (S.source === "local") { const a = $("hkAudio"); if (a) a.currentTime = Math.max(0, t); }
   else try { S.player?.seekTo(Math.max(0, t), true); } catch {}
@@ -629,6 +663,7 @@ function renderSongs() {
 }
 function saveQueue() { store.set("queue", S.queue); renderQueue(); broadcast({ type: "queue", queue: S.queue.map(publicSong), now: publicSong(S.nowPlaying) }); }
 function renderQueue() {
+  updateSongOverlay();
   const el = $("hkQueue"); if (!el) return;
   const badge = $("hkQueueBadge"); if (badge) badge.textContent = S.queue.length ? `（待唱 ${S.queue.length}）` : "";
   $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
@@ -1024,6 +1059,7 @@ let lastPitchAt = 0;
 function loop(ts) {
   if (!S.open) return;
   const t = getTime();
+  updateSongOverlay();
   renderLyrics(t);
   updateBeat(isPlaying() || S.source === "local" ? t : t);
   let cur = null;

@@ -341,8 +341,40 @@ function renderList() {
   $('#upNext').textContent = s
     ? (next.person ? next.person + ' · ' : '') + s.title + '  /  ' + s.artist
     : '按歌曲旁的 ＋ 加入待唱'
+  updateSongOverlay()
 }
 
+function updateSongOverlay() {
+  const el = $('#songOverlay')
+  if (!el) return
+  el.hidden = !started
+  if (!started) return
+  let remain = Infinity,
+    total = 0
+  try {
+    total = duration()
+    if (total > 0) remain = total - pos()
+  } catch {}
+  const q = state.queue[0],
+    queued = q && song(q.id),
+    nxt = opts.repeat === 'one' ? now : queued,
+    ending = !!nxt && total > 20 && remain <= 15 && remain >= -1,
+    nowText = now.title + (now.artist ? ' / ' + now.artist : '') + (currentName ? ' · ' + currentName : ''),
+    nextText = nxt
+      ? nxt.title +
+        (nxt.artist ? ' / ' + nxt.artist : '') +
+        (opts.repeat !== 'one' && q?.person ? ' · ' + q.person : '')
+      : '',
+    nextLabel = ending ? `⏭ 下一首（${Math.max(0, Math.ceil(remain))} 秒）` : '⏭ 下一首',
+    sig = [nowText, ending ? nextText : '', nextLabel].join('|')
+  if (el.dataset.sig === sig) return
+  el.dataset.sig = sig
+  el.classList.toggle('ending', ending)
+  $('#overlayNow').textContent = nowText
+  $('#overlayNextWrap').hidden = !ending
+  $('#overlayNextLabel').textContent = nextLabel
+  $('#overlayNext').textContent = nextText
+}
 function updatePlayer() {
   $('#duo').hidden = !!now.demo
   const lyrics = $('#lyrics')
@@ -409,6 +441,7 @@ function updatePlayer() {
       : btn(isBack ? 'orig' : 'back', isBack ? '原唱' : '伴唱', '', 'solid')) +
     ico('next', 'SkipForward', '下一首')
   scrollCheck()
+  updateSongOverlay()
   room.broadcast()
 }
 function scrollCheck() {
@@ -1280,6 +1313,7 @@ let lastSaved = 0
 setInterval(() => {
   if (!started || isGuest() || curError) return
   const t = pos()
+  updateSongOverlay()
   if (playing && t > 0) lastPlay = t
   if ($('#syncTime')) $('#syncTime').textContent = time(t)
   if (playing && ab[1] != null && t >= ab[1]) seek(ab[0])
