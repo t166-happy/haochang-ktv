@@ -85,6 +85,41 @@ function estimateWords(line) {
   return chars.map((c, i) => ({ start: line.start + i * per, end: line.start + (i + 1) * per, text: c }));
 }
 
+// 解析 YouTube 留言字幕：支援 0:12 歌詞、【0:12】歌詞、[0:12] 歌詞、(0:12) 歌詞、
+// 0:12 - 歌詞、0:12：歌詞、1:02:03 歌詞、一行多時間戳、時間在行尾；無時間續行併入上一句。
+export function parseCommentLyrics(text) {
+  const TIME = "(?:(\\d{1,2}):)?(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?";
+  const re = new RegExp("[\\[\\(【\\u3010]?\\s*" + TIME + "\\s*[\\]\\)】\\u3011]?\\s*[-–—:：]?\\s*", "g");
+  const out = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    let line = raw.trim();
+    if (!line || /^https?:\/\//.test(line)) continue;
+    const matches = [...line.matchAll(re)].filter(m => {
+      const sec = Number(m[3]); return sec < 60;
+    });
+    if (!matches.length) {
+      if (out.length && line.length > 1 && !/^\d+[\d.,]*[kKmM萬]?$/.test(line)) out[out.length-1].text += line;
+      continue;
+    }
+    for (let i = 0; i < matches.length; i++) {
+      const m = matches[i];
+      const h = m[1] ? Number(m[1]) : 0, min = Number(m[2]), sec = Number(m[3]);
+      const frac = m[4] ? Number(m[4]) / Math.pow(10, m[4].length) : 0;
+      const start = h * 3600 + min * 60 + sec + frac;
+      const segStart = m.index + m[0].length;
+      const segEnd = i + 1 < matches.length ? matches[i+1].index : line.length;
+      let lyric = line.slice(segStart, segEnd).trim();
+      if (!lyric && m.index > 0) lyric = line.slice(0, m.index).replace(/[\[\(【\-–—:：\s]+$/,"").trim();
+      lyric = lyric.replace(/https?:\/\/\S+/g,"").trim();
+      if (lyric) out.push({ start, text: lyric });
+    }
+  }
+  out.sort((a,b)=>a.start-b.start);
+  const dedup = out.filter((v,i)=> i===0 || v.start!==out[i-1].start || v.text!==out[i-1].text);
+  const fmt = (t)=>`[${String(Math.floor(t/60)).padStart(2,"0")}:${String(Math.floor(t%60)).padStart(2,"0")}.${String(Math.floor((t%1)*100)).padStart(2,"0")}]`;
+  return { lines: dedup, lrc: dedup.map(v=>fmt(v.start)+v.text).join("\n") };
+}
+
 export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export function freqToMidi(f) { return 69 + 12 * Math.log2(f / 440); }
 export function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
@@ -341,6 +376,17 @@ const HTML = `
       <button class="hk-btn primary" id="hkApplyLrc" type="button">套用歌詞</button>
       <label class="hk-btn" style="margin:0">匯入 .lrc 檔<input type="file" id="hkLrcFile" accept=".lrc,text/plain" hidden></label>
       <button class="hk-btn" id="hkSampleLrc" type="button">範例</button>
+    </div>
+    <div class="hk-panel" style="margin-top:10px">
+      <h3>💬 從 YouTube 留言找字幕</h3>
+      <p class="hk-note">MV 沒有 LRC 時，開啟留言區找置頂/熱門留言中附秒數的歌詞，複製整段貼回來解析（不爬取留言）。</p>
+      <div class="hk-row">
+        <button class="hk-btn" id="hkOpenComments" type="button">開啟留言區</button>
+        <button class="hk-btn primary" id="hkParseComment" type="button">解析留言字幕</button>
+        <button class="hk-btn" id="hkExportLrc" type="button">匯出 .lrc</button>
+      </div>
+      <textarea id="hkCommentText" placeholder="貼上留言歌詞，例：&#10;0:12 第一句歌詞&#10;【0:16】第二句歌詞&#10;0:20 - 第三句歌詞"></textarea>
+      <p class="hk-note" id="hkCommentInfo"></p>
     </div>
     <label>同步偏移 <span id="hkOffsetVal">0.0</span> 秒（正值＝歌詞延後）</label>
     <div class="hk-row">
@@ -1168,6 +1214,26 @@ function bind() {
     $("hkLrcText").value = `[ti:範例]\n${fmt(t0)}這是第一句範例歌詞\n${fmt(t0 + 4)}逐字變色像伴唱帶一樣\n${fmt(t0 + 8)}把你的 LRC 貼上來試試`;
     applyLrc($("hkLrcText").value);
   };
+  $("hkOpenComments").onclick = () => {
+    const id = S.origId || S.nowPlaying?.videoId;
+    if (!id) { toast("⚠️ 先載入一首 MV，再開啟留言區。"); return; }
+    window.open(`https://www.youtube.com/watch?v=${id}`, "_blank", "noopener");
+  };
+  $("hkParseComment").onclick = () => {
+    const r = parseCommentLyrics($("hkCommentText").value);
+    if (r.lines.length < 3) { $("hkCommentInfo").textContent = `⚠️ 只解析到 ${r.lines.length} 行，請改貼含秒數的留言（如 0:12 歌詞）。`; return; }
+    $("hkLrcText").value = r.lrc;
+    $("hkCommentInfo").textContent = `✅ 已解析 ${r.lines.length} 行，已自動套用導唱，可用同步偏移微調。`;
+    applyLrc(r.lrc);
+  };
+  $("hkExportLrc").onclick = () => {
+    const text = $("hkLrcText").value.trim();
+    if (!text) { toast("⚠️ 目前沒有 LRC 可匯出。"); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    a.download = `${S.nowPlaying?.title || "lyrics"}.lrc`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
   const setOffset = (v) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); };
   $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1);
   $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1);
@@ -1219,4 +1285,4 @@ if (typeof document !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 }
-if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, extractYouTubeId, detectPitch, parseMelody, gradeForScore };
+if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, parseCommentLyrics, extractYouTubeId, detectPitch, parseMelody, gradeForScore };

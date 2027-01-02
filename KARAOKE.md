@@ -138,3 +138,6 @@ create policy "anon insert" on queue_items for insert with check (true);
 - 歌詞請使用你合法取得的 LRC 檔。
 
 - 字幕伴唱遮罩：字幕導唱逐字變色以半透明遮罩覆蓋在 MV 底部，音高橫線覆蓋在字幕上方，MV 右上角可開關。
+
+## 從 YouTube 留言找字幕
+MV 沒有 LRC 時，字幕面板「💬 從 YouTube 留言找字幕」可開啟留言區，複製附秒數的歌詞留言貼回解析（支援 `0:12 歌詞`、`【0:12】歌詞`、`0:12 - 歌詞` 等格式），自動轉 LRC 套用導唱，並可匯出 .lrc 保存。不爬取留言，符合 YouTube 條款。
