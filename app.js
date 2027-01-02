@@ -106,9 +106,11 @@ function song(id) {
 }
 const byVideo = (id) => id && all().find((s) => s.v.includes(id))
 const recent = loadKey('where', null)
-let freshOnly = new URLSearchParams(location.search).get('list') === 'new'
+const entry = new URLSearchParams(location.search)
+let requestId = inCatalogue(entry.get('song')) ? entry.get('song') : ''
+let freshOnly = entry.get('list') === 'new' && (!requestId || builtIn.get(requestId).fresh)
 const firstNew = songs.find((s) => s.fresh)
-let now = (freshOnly && song(firstNew?.id)) || song(recent?.id) || songs[0],
+let now = song(requestId) || (freshOnly && song(firstNew?.id)) || song(recent?.id) || songs[0],
   localURL = '',
   idx = opts.mode === 'tv' ? 0 : 1,
   started = false,
@@ -169,13 +171,20 @@ function toggleHeart(id) {
   updatePlayer()
   say(heart(id) ? '已加入收藏' : '已移出收藏')
 }
+function updateQuery(key, value) {
+  const url = new URL(location.href)
+  if (value) url.searchParams.set(key, value)
+  else url.searchParams.delete(key)
+  history.replaceState(history.state, '', url)
+}
 function setFresh(active) {
   if (freshOnly === active) return
   freshOnly = active
-  const url = new URL(location.href)
-  if (active) url.searchParams.set('list', 'new')
-  else url.searchParams.delete('list')
-  history.replaceState(history.state, '', url)
+  if (active && requestId && !builtIn.get(requestId).fresh) {
+    requestId = ''
+    updateQuery('song', '')
+  }
+  updateQuery('list', active ? 'new' : '')
 }
 function setTab(t) {
   setFresh(false)
@@ -194,6 +203,9 @@ function getList() {
       : tab === 'recent'
         ? state.history.map(song).filter(Boolean)
         : all()
+  if (requestId && tab === 'all' && opts.sort === 'default') {
+    source = [song(requestId), ...source.filter((s) => s.id !== requestId)]
+  }
   if (tab === 'queue')
     return state.queue
       .map((q, i) => ({
@@ -658,6 +670,10 @@ local.onerror = () => {
 }
 function choose(s, choice, person = '', start = 0, backwards = false) {
   if (!s || isGuest()) return
+  if (requestId && s.id !== requestId) {
+    requestId = ''
+    updateQuery('song', '')
+  }
   if (!backwards && started && !now.local && s.id !== now.id) historyStack.push([now, idx, currentName])
   if (!now.local && s.local) stopYT()
   if (s.local) {
