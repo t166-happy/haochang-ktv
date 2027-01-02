@@ -229,7 +229,7 @@ const CSS = `
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
-.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.10) 45%,rgba(0,0,0,.24));padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
+.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:transparent;padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
 .hk-lyrics[hidden]{display:none}
 .hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:transparent;padding:0 10px}
 .hk-pitch-overlay[hidden]{display:none}
@@ -238,13 +238,15 @@ const CSS = `
 .hk-overlay-tools button{background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:3px 9px;font-size:11px;line-height:1.5;min-height:0;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 body.hk-tv .hk-overlay-tools{display:none}
+#songOverlay,#songOverlay>div,#lyrics{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
+#songOverlay,#lyrics{text-shadow:0 2px 8px #000,0 0 3px #000}
 .hk-song-overlay{position:absolute;top:8px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
 .hk-song-overlay[hidden]{display:none}
-.hk-song-overlay>div{background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:none;overflow-wrap:anywhere}
+.hk-song-overlay>div{background:transparent;border:0;border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:none;overflow-wrap:anywhere}
 .hk-song-overlay span{color:#ffb340;font-weight:800;margin-right:8px;white-space:nowrap}
-.hk-song-overlay .hk-song-next{border-color:rgba(255,179,64,.55);background:rgba(90,45,0,.30)}
+.hk-song-overlay .hk-song-next{background:transparent}
 .hk-song-overlay .hk-song-next[hidden]{display:none}
-.hk-song-overlay.ending .hk-song-next{animation:hkNextPulse 1s ease-in-out infinite alternate}
+.hk-song-overlay.ending .hk-song-next{animation:none}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
 @media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
 .hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
