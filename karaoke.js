@@ -457,6 +457,39 @@ input,select,textarea{font-size:16px}
  .results{max-height:52dvh}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+/* ===== 包廂明確入口：歌唱/曲庫分頁下方一眼可見，不必進曲庫找 ===== */
+#ktvRoomEntry{order:3;display:none;background:#151527;border:1px solid #ffb340;border-radius:14px;padding:12px 14px;width:100%;max-width:1020px;margin:0 auto;box-sizing:border-box}
+#ktvQueueBelow{order:4} main .browser{order:5} #hkOverlay{order:6}
+body[data-ktv-tab="sing"] #ktvRoomEntry,body[data-ktv-tab="library"] #ktvRoomEntry{display:block}
+body.hk-tv #ktvRoomEntry{display:none!important}
+.ktv-room-head{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.ktv-room-head .ktv-room-meta{flex:1 1 180px;min-width:0}
+.ktv-room-head strong{font-size:17px}
+.ktv-room-head .hk-note{margin-top:2px;overflow-wrap:anywhere}
+.ktv-room-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ktv-room-actions .hk-btn{min-height:44px;font-size:15px}
+#ktvRoomEntryBody{margin-top:12px;border-top:1px solid #2b2b44;padding-top:12px}
+#ktvRoomEntryBody[hidden]{display:none}
+.ktv-room-grid{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:14px;align-items:start}
+.ktv-room-qr{text-align:center}
+.ktv-room-links label{display:block;font-size:13px;color:#b9b6d6;margin:8px 0 4px}
+.ktv-room-links label:first-child{margin-top:0}
+.ktv-room-links input[type=text]{background:#0d0d16;color:#f4f2ff;border:1px solid #3a3a5c;border-radius:9px;padding:9px 10px;width:100%;box-sizing:border-box}
+@media(max-width:640px){
+ #ktvRoomEntry{padding:10px 12px}
+ .ktv-room-head{align-items:stretch}
+ .ktv-room-actions{flex:1 1 100%}
+ .ktv-room-actions .hk-btn{flex:1 1 auto;min-width:0;padding:9px 8px}
+ .ktv-room-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #ktvRoomEntry{padding:8px 12px}
+ .ktv-room-head strong{font-size:15px}
+ .ktv-room-actions .hk-btn{min-height:38px;font-size:13.5px;padding:7px 10px}
+ .ktv-room-grid{grid-template-columns:minmax(0,180px) minmax(0,1fr)}
+ #ktvRoomEntry .hk-qr{width:min(170px,38dvh)}
+ #ktvRoomEntry .hk-roomcode{font-size:24px}
+}
 
 `;
 
@@ -612,8 +645,8 @@ const HTML = `
 </div>
 </div>
 <div class="hk-view" id="hkViewLibrary" hidden>
-  <div class="ktv-tools" id="ktvLibraryTools"><button class="hk-btn" id="hkRoomBtn" type="button">🚪 包廂（QR 手機點歌）</button><span id="hkRole" class="hk-note"></span></div>
-  <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；包廂 QR 與手機點歌在本分頁下方。播放後切到「🎤 歌唱」分頁。</p>
+  <div class="ktv-tools" id="ktvLibraryTools"><button class="hk-btn primary" id="hkRoomBtn" type="button">🚪 開包廂・QR Code／連結</button><span id="hkRole" class="hk-note"></span></div>
+  <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；開包廂按上方「🚪 開包廂・QR Code／連結」，已開包廂會顯示包廂碼，按「查看 QR Code／連結」即可掃碼或複製連結。播放後切到「🎤 歌唱」分頁。</p>
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
     <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
@@ -641,7 +674,7 @@ const HTML = `
     </div>
   </div>
   <div class="hk-panel" id="hkRoomPanel" hidden>
-    <h3>🚪 包廂模式</h3>
+    <h3>🚪 包廂資訊（QR Code／連結）</h3>
     <div id="hkRoomBody"></div>
   </div>
 </div>`;
@@ -664,7 +697,7 @@ const S = {
   bpm: store.get("bpm", 90), beatOffset: 0, lastBeat: -1, taps: [],
   melody: parseMelody("C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4"),
   library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
-  scoring: null, role: "host", roomCode: null, channel: null,
+  scoring: null, role: "host", roomCode: null, channel: null, roomPanelOpen: false,
 };
 // 舊版導唱配色（橘黃/灰紫）自動遷移為白字＋亮藍圓點
 if (S.sung === "#ffb340" || S.sung === "#38b6ff") { S.sung = "#00d4ff"; store.set("sung", S.sung); }
@@ -1255,39 +1288,89 @@ async function supabaseInsert(song) {
     });
   } catch (e) { console.warn("[karaoke] Supabase 寫入失敗", e); }
 }
-function renderRoom() {
-  const panel = $("hkRoomPanel"); if (!panel) return;
-  panel.hidden = false;
-  $("hkRole").textContent = S.roomCode ? `・包廂 ${S.roomCode}（${{ host: "主機", tv: "電視", phone: "手機點歌" }[S.role]}）` : "";
+const ROOM_ROLE_LABEL = { host: "主機", tv: "電視投影", phone: "手機點歌" };
+async function copyRoomText(text, label) {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); toast(`✅ 已複製${label}`); return; }
+    throw new Error("clipboard unavailable");
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    toast(ok ? `✅ 已複製${label}` : `⚠️ 無法自動複製，請長按下方${label}手動複製`);
+  }
+}
+function roomPanelHTML(prefix) {
   if (!S.roomCode) {
-    $("hkRoomBody").innerHTML = `
-      <p class="hk-note">開包廂後：電視開投影畫面、朋友用手機掃 QR code 進來搜尋歌手/歌名點歌，佇列即時同步（同裝置/同瀏覽器分頁）。跨裝置同步需後端，見 KARAOKE.md。</p>
-      <div class="hk-row"><button class="hk-btn primary" id="hkCreateRoom" type="button">開新包廂</button></div>
+    return `
+      <p class="hk-note">尚未開包廂。按「開新包廂」會立刻產生包廂碼、QR Code 與手機點歌連結；電視開投影畫面、朋友用手機掃 QR Code 進來搜尋歌手/歌名點歌。</p>
+      <div class="hk-row"><button class="hk-btn primary" id="${prefix}CreateRoom" type="button">🚪 開新包廂・顯示 QR Code</button></div>
       <label>或輸入包廂碼加入</label>
-      <div class="hk-row"><input type="text" id="hkJoinCode" placeholder="6 碼包廂碼" style="flex:1;text-transform:uppercase">
-      <button class="hk-btn" id="hkJoinRoom" type="button">以手機加入</button></div>`;
-    $("hkCreateRoom").onclick = () => joinRoom(makeRoomCode(), "host");
-    $("hkJoinRoom").onclick = () => { const c = $("hkJoinCode").value.trim().toUpperCase(); if (c) setRole("phone", c); };
-    return;
+      <div class="hk-row"><input type="text" id="${prefix}JoinCode" placeholder="6 碼包廂碼" style="flex:1;text-transform:uppercase" autocomplete="off">
+      <button class="hk-btn" id="${prefix}JoinRoom" type="button">以手機加入</button></div>`;
   }
   const phoneUrl = roomUrl("phone"), tvUrl = roomUrl("tv");
   const qr = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + encodeURIComponent(phoneUrl);
-  $("hkRoomBody").innerHTML = `
-    <div style="text-align:center">
-      <div class="hk-note">包廂碼</div><div class="hk-roomcode">${esc(S.roomCode)}</div>
-      <img class="hk-qr" src="${qr}" alt="手機點歌 QR code" onerror="this.style.display='none'">
-      <p class="hk-note">手機掃 QR code 點歌（搜尋歌手姓名/歌曲名稱）<br>QR 圖由 api.qrserver.com 產生，內容只有下方連結；無法載入時請複製連結。</p>
-    </div>
-    <label>手機點歌連結</label><input type="text" readonly value="${esc(phoneUrl)}" onclick="this.select()">
-    <label>電視投影連結（在電視瀏覽器開啟）</label><input type="text" readonly value="${esc(tvUrl)}" onclick="this.select()">
-    <div class="hk-row" style="margin-top:8px">
-      <button class="hk-btn" id="hkCopyPhone" type="button">複製手機連結</button>
-      <button class="hk-btn" id="hkGoTv" type="button">本機切電視模式</button>
-      <button class="hk-btn" id="hkLeaveRoom" type="button">離開包廂</button>
+  return `
+    <div class="ktv-room-grid">
+      <div class="ktv-room-qr">
+        <div class="hk-note">✅ 已開包廂・包廂碼</div><div class="hk-roomcode">${esc(S.roomCode)}</div>
+        <img class="hk-qr" src="${qr}" alt="手機點歌 QR Code（包廂 ${esc(S.roomCode)}）" onerror="this.style.display='none'">
+        <p class="hk-note">手機掃 QR Code 點歌（搜尋歌手姓名/歌曲名稱）<br>QR 圖由 api.qrserver.com 產生，內容只有手機點歌連結；無法載入時請複製連結。</p>
+      </div>
+      <div class="ktv-room-links">
+        <label for="${prefix}PhoneUrl">手機點歌連結</label>
+        <input type="text" id="${prefix}PhoneUrl" readonly value="${esc(phoneUrl)}" onclick="this.select()">
+        <label for="${prefix}TvUrl">電視投影連結（在電視瀏覽器開啟）</label>
+        <input type="text" id="${prefix}TvUrl" readonly value="${esc(tvUrl)}" onclick="this.select()">
+        <div class="hk-row" style="margin-top:10px">
+          <button class="hk-btn primary" id="${prefix}CopyPhone" type="button">📋 複製手機點歌連結</button>
+          <button class="hk-btn" id="${prefix}CopyTv" type="button">📋 複製電視連結</button>
+          <button class="hk-btn" id="${prefix}ShareRoom" type="button">分享連結</button>
+          <button class="hk-btn" id="${prefix}GoTv" type="button">本機切電視模式</button>
+          <button class="hk-btn" id="${prefix}LeaveRoom" type="button">離開包廂</button>
+        </div>
+        <p class="hk-note">目前角色：${ROOM_ROLE_LABEL[S.role] || S.role}。朋友掃 QR Code 或開手機點歌連結即可點歌，不必輸入包廂碼。</p>
+      </div>
     </div>`;
-  $("hkCopyPhone").onclick = () => navigator.clipboard?.writeText(phoneUrl).then(() => toast("已複製手機點歌連結"));
-  $("hkGoTv").onclick = () => setRole("tv", S.roomCode);
-  $("hkLeaveRoom").onclick = () => { S.roomCode = null; S.role = "host"; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); $("hkRole").textContent = ""; };
+}
+function bindRoomPanel(prefix) {
+  const create = $(prefix + "CreateRoom"), join = $(prefix + "JoinRoom");
+  if (create) create.onclick = () => { S.roomPanelOpen = true; joinRoom(makeRoomCode(), "host"); toast("✅ 包廂已開，請掃 QR Code 或複製手機點歌連結"); };
+  if (join) join.onclick = () => { const c = $(prefix + "JoinCode").value.trim().toUpperCase(); if (c) { S.roomPanelOpen = true; setRole("phone", c); } };
+  if (!S.roomCode) return;
+  const phoneUrl = roomUrl("phone"), tvUrl = roomUrl("tv");
+  const cp = $(prefix + "CopyPhone"), ct = $(prefix + "CopyTv"), sh = $(prefix + "ShareRoom");
+  if (cp) cp.onclick = () => copyRoomText(phoneUrl, "手機點歌連結");
+  if (ct) ct.onclick = () => copyRoomText(tvUrl, "電視投影連結");
+  if (sh) sh.onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: `好唱 KTV 包廂 ${S.roomCode}`, text: `包廂碼 ${S.roomCode}，點連結手機點歌`, url: phoneUrl }); } catch {} }
+    else copyRoomText(phoneUrl, "手機點歌連結");
+  };
+  const goTv = $(prefix + "GoTv"), leave = $(prefix + "LeaveRoom");
+  if (goTv) goTv.onclick = () => setRole("tv", S.roomCode);
+  if (leave) leave.onclick = () => { S.roomCode = null; S.role = "host"; S.roomPanelOpen = false; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); };
+}
+function renderRoom() {
+  const panel = $("hkRoomPanel"); if (!panel) return;
+  panel.hidden = false;
+  const roleLabel = ROOM_ROLE_LABEL[S.role] || S.role;
+  const roleEl = $("hkRole");
+  if (roleEl) roleEl.textContent = S.roomCode ? `・✅ 已開包廂 ${S.roomCode}（${roleLabel}）` : "・尚未開包廂";
+  const libBtn = $("hkRoomBtn");
+  if (libBtn) libBtn.textContent = S.roomCode ? `✅ 包廂 ${S.roomCode}・查看 QR Code／連結` : "🚪 開包廂・QR Code／連結";
+  // 歌唱/曲庫分頁下方常駐入口：未開顯示開包廂，已開顯示包廂碼與查看/複製按鈕
+  const info = $("ktvRoomEntryInfo"), openBtn = $("ktvRoomOpenBtn"), viewBtn = $("ktvRoomViewBtn"), copyBtn = $("ktvRoomCopyBtn"), entryBody = $("ktvRoomEntryBody");
+  if (info) info.textContent = S.roomCode ? `✅ 已開包廂 ${S.roomCode}（${roleLabel}）・按「查看 QR Code／連結」掃碼或複製連結給朋友` : "尚未開包廂・按「開包廂」立刻顯示 QR Code 與手機點歌連結";
+  if (openBtn) openBtn.hidden = !!S.roomCode;
+  if (viewBtn) { viewBtn.hidden = !S.roomCode; viewBtn.textContent = S.roomPanelOpen ? "收起 QR Code／連結" : "查看 QR Code／連結"; viewBtn.setAttribute("aria-expanded", S.roomPanelOpen ? "true" : "false"); }
+  if (copyBtn) copyBtn.hidden = !S.roomCode;
+  if (entryBody) { entryBody.hidden = !S.roomPanelOpen; entryBody.innerHTML = roomPanelHTML("ktvEntry"); bindRoomPanel("ktvEntry"); }
+  $("hkRoomBody").innerHTML = roomPanelHTML("hk");
+  bindRoomPanel("hk");
 }
 function setRole(role, code) {
   joinRoom(code, role);
@@ -1346,11 +1429,17 @@ function buildOverlay() {
   const nav = div.querySelector(".ktv-tabs"), mainEl = document.querySelector("main");
   const leftEl = mainEl?.querySelector(".left");
   if (nav && mainEl) { if (leftEl) leftEl.after(nav); else mainEl.insertBefore(nav, mainEl.firstChild); }
+  if (nav && !$("ktvRoomEntry")) {
+    const re = document.createElement("section");
+    re.id = "ktvRoomEntry"; re.setAttribute("aria-label", "開包廂與已開包廂資訊");
+    re.innerHTML = `<div class="ktv-room-head"><div class="ktv-room-meta"><strong>🚪 包廂</strong><div class="hk-note" id="ktvRoomEntryInfo">尚未開包廂</div></div><div class="ktv-room-actions"><button type="button" class="hk-btn primary" id="ktvRoomOpenBtn">🚪 開包廂・顯示 QR Code</button><button type="button" class="hk-btn primary" id="ktvRoomViewBtn" aria-expanded="false" hidden>查看 QR Code／連結</button><button type="button" class="hk-btn" id="ktvRoomCopyBtn" hidden>📋 複製手機點歌連結</button></div></div><div id="ktvRoomEntryBody" hidden></div>`;
+    nav.after(re);
+  }
   if (nav && !$("ktvQueueBelow")) {
     const qp = document.createElement("section");
     qp.id = "ktvQueueBelow"; qp.setAttribute("aria-label", "待唱已點歌曲");
     qp.innerHTML = `<h3>📋 待唱已點 <span class="hk-note" id="ktvQueueBelowInfo"></span></h3><div class="hk-list" id="ktvQueueBelowList"></div><div class="hk-row" style="margin-top:10px"><button type="button" class="hk-btn primary" id="ktvQueueGoLibrary">🎵 去曲庫點歌</button><button type="button" class="hk-btn" id="ktvQueueNext">⏭ 下一首</button></div>`;
-    nav.after(qp);
+    ($("ktvRoomEntry") || nav).after(qp);
     qp.querySelector("#ktvQueueGoLibrary").onclick = () => showHkView("library");
     qp.querySelector("#ktvQueueNext").onclick = () => window.KTV_MAIN?.next?.();
   }
@@ -1439,7 +1528,12 @@ function bind() {
     if (on) document.documentElement.requestFullscreen?.().catch(() => {});
     else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   };
-  $("hkRoomBtn").onclick = () => { showHkView("library"); renderRoom(); $("hkRoomPanel").scrollIntoView({ behavior: "smooth" }); };
+  const openRoomEntry = () => { S.roomPanelOpen = true; if (!S.roomCode) joinRoom(makeRoomCode(), "host"); else renderRoom(); $("ktvRoomEntry")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+  $("ktvRoomOpenBtn").onclick = () => { openRoomEntry(); toast("✅ 包廂已開，請掃 QR Code 或複製手機點歌連結"); };
+  $("ktvRoomViewBtn").onclick = () => { S.roomPanelOpen = !S.roomPanelOpen; renderRoom(); if (S.roomPanelOpen) $("ktvRoomEntry")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+  $("ktvRoomCopyBtn").onclick = () => { if (S.roomCode) copyRoomText(roomUrl("phone"), "手機點歌連結"); };
+  $("hkRoomBtn").onclick = () => { showHkView("library"); openRoomEntry(); };
+  renderRoom();
   // 曲庫
   $("hkSearch").oninput = renderSongs;
   $("hkAddSong").onclick = () => {
