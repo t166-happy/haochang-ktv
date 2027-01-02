@@ -125,6 +125,9 @@ let now = song(requestId) || (freshOnly && song(firstNew?.id)) || song(recent?.i
   playerMuted = false,
   warnedMuted = false,
   lastGesture = 0,
+  userInteracted = false,
+  lastUnmuteTry = 0,
+  audibleTimers = [],
   undo = null,
   historyStack = [],
   qname = '',
@@ -516,8 +519,10 @@ function resetStall() {
   stallLastMove = Date.now()
 }
 const local = $('#local')
-addEventListener('pointerdown', () => (lastGesture = Date.now()), true)
-addEventListener('keydown', () => (lastGesture = Date.now()), true)
+const markGesture = () => { lastGesture = Date.now(); userInteracted = true }
+addEventListener('pointerdown', markGesture, true)
+addEventListener('touchend', markGesture, true)
+addEventListener('keydown', markGesture, true)
 function getAPI() {
   if (window.YT?.Player) return Promise.resolve()
   if (apiPromise) return apiPromise
@@ -609,51 +614,92 @@ function setVol(v = opts.volume, m = muted) {
   $('#volume').value = muted ? 0 : opts.volume
   asRange($('#volume'))
   $('#mute').innerHTML = icon(muted || playerMuted || !opts.volume ? 'VolumeX' : 'Volume2')
+  if (!muted) showSoundGate(false)
 }
-// 確保播放器真的有聲音：瀏覽器可能靜音自動播放、切歌/緩衝重連後也可能回到靜音，
-// 只在 onReady 取消靜音不夠，每次開始播放都要再確認（使用者操作時呼叫最有效）
-function ensureAudible() {
-  if (muted) return
+// 確保播放器真的有聲音（v39 徹底修復）：
+// 舊版只在「1.5 秒內有手勢」時才取消靜音，自動下一首/緩衝重連/切歌後
+// 沒有新手勢就永遠保持靜音、只跳一次小提示，這是「又沒聲音」的主因。
+// 新版：只要使用者曾在這個頁面操作過（點歌/播放/任何按鈕），就主動
+// unMute＋套用音量；載入新影片後 YouTube 可能再把播放器靜音，所以
+// 播放/緩衝狀態變化後還要延遲重試幾次。完全沒操作過（自動播放被
+// 瀏覽器靜音）時不硬闖，改在舞台顯示大顆「點我開啟聲音」按鈕，
+// 一點就是使用者手勢，立刻取消靜音續播。
+function showSoundGate(show = true) {
+  const g = $('#soundGate')
+  if (g) g.hidden = !show || muted
+}
+function ensureAudible(force = false) {
+  if (muted) { showSoundGate(false); return false }
   if (!opts.volume) opts.volume = 80
   if (now.local) {
     local.muted = false
     local.volume = opts.volume / 100
   } else if (ready && player) {
     try {
-      // 無使用者操作時強行取消靜音可能被瀏覽器暫停影片；此時保留靜音並提示點喇叭
-      if (player.isMuted?.() && Date.now() - lastGesture > 1500) {
+      const isM = player.isMuted?.()
+      if (isM && !force && !userInteracted) {
+        // 尚未有任何使用者操作：瀏覽器靜音自動播放，顯示大按鈕等一點
         player.setVolume(opts.volume)
         playerMuted = true
         $('#mute').innerHTML = icon('VolumeX')
-        return
+        if (wantPlay || playing) showSoundGate(true)
+        return false
       }
       player.unMute()
       player.setVolume(opts.volume)
+      // unMute 後驗證：若仍被靜音（瀏覽器擋下），顯示大按鈕兜底
+      setTimeout(() => {
+        try {
+          if (!muted && ready && player?.isMuted?.() && (wantPlay || playing)) {
+            playerMuted = true
+            $('#mute').innerHTML = icon('VolumeX')
+            showSoundGate(true)
+          }
+        } catch {}
+      }, 450)
     } catch {}
   }
   playerMuted = false
+  showSoundGate(false)
   music.volume(opts.volume / 100)
   $('#volume').value = opts.volume
   asRange($('#volume'))
   $('#mute').innerHTML = icon('Volume2')
+  return true
 }
-// 偵測播放器被瀏覽器/YouTube 介面靜音（App 圖示與實際狀態不一致時同步並提示）
+// 載入/切歌後 YouTube 可能在影片真正開始播時才套用靜音，延遲重試確保有聲
+function scheduleAudible() {
+  audibleTimers.forEach(clearTimeout)
+  audibleTimers = [400, 1200, 2500].map((ms) =>
+    setTimeout(() => { if (!muted && (wantPlay || playing)) ensureAudible() }, ms),
+  )
+}
+// 偵測播放器被瀏覽器/YouTube 介面靜音：能自動取消就自動取消，
+// 不能（從未操作）就顯示舞台大按鈕，不再只跳容易錯過的小提示
 function checkMuted() {
   if (now.local || !ready || !player || muted) return
   try {
     const m = player.isMuted?.()
     const v = player.getVolume?.()
     if (m || v === 0) {
+      if (v === 0 && !m) player.setVolume(opts.volume || 80)
+      if (m && userInteracted && Date.now() - lastUnmuteTry > 2000) {
+        lastUnmuteTry = Date.now()
+        ensureAudible()
+        return
+      }
       if (!playerMuted) {
         playerMuted = true
         $('#mute').innerHTML = icon('VolumeX')
         if (!warnedMuted) {
           warnedMuted = true
-          say('影片目前是靜音，點喇叭圖示開啟聲音。', 4200)
+          say('影片目前是靜音，點舞台上的「開啟聲音」或喇叭圖示。', 4200)
         }
       }
+      if (m && (wantPlay || playing)) showSoundGate(true)
     } else if (playerMuted) {
       playerMuted = false
+      showSoundGate(false)
       $('#mute').innerHTML = icon('Volume2')
     }
   } catch {}
@@ -754,12 +800,14 @@ async function load(start = 0, auto = true, manual = false) {
       wantPlay = true
       ensureAudible()
       player.playVideo()
+      scheduleAudible()
       return
     }
     if (ready) {
       if (auto) {
         player.loadVideoById(params)
         ensureAudible()
+        scheduleAudible()
       } else player.cueVideoById(params)
       ytWait = setTimeout(() => {
         if (token === req && !playing && auto) say('若瀏覽器暫停自動播放，請按影片中的播放鍵。')
@@ -798,7 +846,7 @@ async function load(start = 0, auto = true, manual = false) {
           // playerVars.start 已指定起點，再 seekTo 會丟棄已緩衝內容造成轉圈，故不重複 seek
           const q = suggestedQuality()
           if (q) try { player.setPlaybackQuality(q) } catch {}
-          if (wantPlay) player.playVideo()
+          if (wantPlay) { player.playVideo(); scheduleAudible() }
           else if (start > 0) player.pauseVideo()
           if (wantPlay)
             ytWait = setTimeout(() => {
@@ -812,12 +860,14 @@ async function load(start = 0, auto = true, manual = false) {
           playerState = e.data
           if (e.data === 1) {
             played()
+            scheduleAudible()
             setTimeout(checkMuted, 600)
           }
           if (e.data === 3) {
             // 緩衝中：保留 wantPlay，由看門狗逾時救援，不要當成暫停
             playing = false
             if (!stallLastMove) stallLastMove = Date.now()
+            scheduleAudible()
             updatePlayer()
           }
           if (e.data === 2 || e.data === 5) {
@@ -1493,10 +1543,12 @@ setInterval(() => {
           player.setPlaybackQuality?.('medium')
           ensureAudible()
           player.playVideo()
+          scheduleAudible()
           say('緩衝較久，已降低畫質繼續播放…')
         } else if (stallRetries === 2) {
           player.loadVideoById({ videoId: videoID(), startSeconds: Math.max(0, t), suggestedQuality: 'small' })
           ensureAudible()
+          scheduleAudible()
           say('重新連接 YouTube 播放…')
         } else {
           wantPlay = false
@@ -1552,6 +1604,9 @@ $('#brand').onclick = (e) => {
   window.scrollTo(0, 0)
 }
 window.addEventListener('resize', scrollCheck)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && playing) { ensureAudible(); checkMuted() }
+})
 window.addEventListener('online', () => {
   if (wantPlay && ready && !now.local && playerState === 3) try { ensureAudible(); player.playVideo() } catch {}
 })
@@ -2201,9 +2256,19 @@ function act(a, id = '', target) {
       break
     case 'mute':
       if (playerMuted && !muted) {
-        ensureAudible()
+        ensureAudible(true)
         say('聲音已開啟。')
       } else setVol(opts.volume || 80, opts.volume ? !muted : false)
+      break
+    case 'soundOn':
+      // 舞台大按鈕：這一點就是使用者手勢，強制取消靜音並續播
+      markGesture()
+      muted = false
+      ensureAudible(true)
+      if (now.local) { music.resume(); local.play().catch(() => {}) }
+      else if (ready && player) { wantPlay = true; try { player.playVideo() } catch {} scheduleAudible() }
+      showSoundGate(false)
+      say('聲音已開啟。')
       break
     case 'tv':
       opts.tv = !opts.tv
