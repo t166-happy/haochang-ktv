@@ -821,7 +821,7 @@ const HTML = `
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
     <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
-    <div class="hk-row" id="hkCats" style="margin-top:8px"></div><div class="hk-row" id="hkVerCats" style="margin-top:6px"></div>
+    <div class="hk-row hk-cats" id="hkCats" style="margin-top:8px"></div><div class="hk-row" id="hkVerCats" style="margin-top:6px"></div>
     <div class="hk-list" id="hkSongs"></div>
     <details style="margin-top:10px"><summary class="hk-note">＋ 新增歌曲到曲庫（存本機）／匯入匯出</summary>
       <label>歌名</label><input type="text" id="hkNewTitle">
@@ -863,7 +863,7 @@ const S = {
   pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
   bpm: store.get("bpm", 90), beatOffset: 0, lastBeat: -1, taps: [],
   melody: parseMelody("C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4"),
-  library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
+  library: [], category: "全部", catMode: "lang", catArtist: "全部歌手", verFilter: "all", queue: store.get("queue", []),
   scoring: null, role: "host", roomCode: null, channel: null, roomPanelOpen: false,
   roomPeer: null, roomConn: null, roomConns: new Map(), guestMicOn: false, guestMicCall: null, guestMicStream: null, remoteMicAudios: new Map(), roomPeerStatus: "", _reactionIds: new Set(),
 };
@@ -945,17 +945,29 @@ function categories() {
   return ["全部", ...langs, ...categoryOrder.filter((c) => c !== "全部" && !LANGUAGES.includes(c) && present.includes(c))]
     .concat(present.filter((c) => !categoryOrder.includes(c)));
 }
+function artistTags() {
+  const counts = {};
+  S.library.forEach((s) => { if (s.artist) counts[s.artist] = (counts[s.artist] || 0) + 1; });
+  return Object.keys(counts).sort((a, b) => a.localeCompare(b, "zh-TW")).map((n) => [n, counts[n]]);
+}
 function renderCats() {
-  $("hkCats").innerHTML = categories().map((c) =>
-    `<button type="button" class="hk-chip ${c === S.category ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");
+  const toggle = `<span class="hk-catmode" role="group" aria-label="分類方式"><button type="button" class="hk-chip hk-mode ${S.catMode === "lang" ? "active" : ""}" data-catmode="lang" title="以國語／台語／粵語／英語標籤分類">語言分類</button><button type="button" class="hk-chip hk-mode ${S.catMode === "artist" ? "active" : ""}" data-catmode="artist" title="以歌手姓名標籤分類">歌手分類</button></span>`;
+  $("hkCats").innerHTML = toggle + (S.catMode === "artist"
+    ? `<button type="button" class="hk-chip ${S.catArtist === "全部歌手" ? "active" : ""}" data-artist="全部歌手">全部歌手</button>` +
+      artistTags().map(([n, c]) => `<button type="button" class="hk-chip ${n === S.catArtist ? "active" : ""}" data-artist="${esc(n)}" title="${esc(n)}（${c} 首）">${esc(n)}</button>`).join("")
+    : categories().map((c) =>
+        `<button type="button" class="hk-chip ${c === S.category ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join(""));
+  $("hkCats").querySelectorAll("[data-catmode]").forEach((b) => b.onclick = () => { S.catMode = b.dataset.catmode; renderCats(); renderSongs(); });
   $("hkCats").querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { S.category = b.dataset.cat; renderCats(); renderSongs(); });
+  $("hkCats").querySelectorAll("[data-artist]").forEach((b) => b.onclick = () => { S.catArtist = b.dataset.artist; renderCats(); renderSongs(); });
   const vc=$("hkVerCats"); if(vc){vc.innerHTML=[["all","全部版本"],["dual","🎬🎤 雙版本"],["mv","🎬 官方MV版"],["karaoke","🎤 官方伴唱版"]].map(([v,n])=>`<button type="button" class="hk-chip ${v===S.verFilter?"active":""}" data-ver="${v}">${n}</button>`).join("");vc.querySelectorAll("[data-ver]").forEach(b=>b.onclick=()=>{S.verFilter=b.dataset.ver;renderCats();renderSongs();});}
 }
 function filteredSongs() {
   const q = $("hkSearch").value.trim().toLowerCase();
   return S.library.filter((s) =>
     (S.verFilter==="all" || (S.verFilter==="dual" ? s.videoId&&s.backingId : S.verFilter==="mv" ? s.videoId||s.playlistId : s.backingId)) &&
-    (S.category === "全部" || (LANGUAGES.includes(S.category) ? langOf(s) === S.category : s.category === S.category)) &&
+    (S.catMode === "artist" ? (S.catArtist === "全部歌手" || s.artist === S.catArtist)
+      : (S.category === "全部" || (LANGUAGES.includes(S.category) ? langOf(s) === S.category : s.category === S.category))) &&
     (!q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || (s.category || "").includes(q) || langOf(s).includes(q)));
 }
 function renderSongs() {

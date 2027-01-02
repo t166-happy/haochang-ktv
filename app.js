@@ -118,6 +118,8 @@ let now = song(requestId) || (freshOnly && song(firstNew?.id)) || song(recent?.i
   playing = false,
   tab = 'all',
   cat = '全部',
+  catMode = 'lang',
+  catArtist = '全部歌手',
   verFilter = 'all',
   muted = false,
   undo = null,
@@ -212,6 +214,7 @@ function setTab(t) {
   setFresh(false)
   tab = t
   cat = '全部'
+  catArtist = '全部歌手'
   $('#q').value = ''
   $('#list').scrollTop = 0
   renderList()
@@ -243,7 +246,9 @@ function getList() {
   if (verFilter==='dual') source=source.filter(t=>t.v?.[0]&&t.v?.[1])
   else if (verFilter==='mv') source=source.filter(t=>t.v?.[0])
   else if (verFilter==='karaoke') source=source.filter(t=>t.v?.[1])
-  if (cat === '自選') source = source.filter((t) => t.id.startsWith('u'))
+  if (catMode === 'artist') {
+    if (catArtist !== '全部歌手') source = source.filter((t) => t.artist === catArtist)
+  } else if (cat === '自選') source = source.filter((t) => t.id.startsWith('u'))
   else if (LANGUAGES.includes(cat)) source = source.filter((t) => (t.lang || '國語') === cat)
   else if (cat !== '全部') source = source.filter((t) => t.category === cat)
   if (value) {
@@ -278,9 +283,20 @@ function renderList() {
     b.classList.toggle('active', b.dataset.tab === tab)
     b.setAttribute('aria-pressed', b.dataset.tab === tab)
   })
-  $('#chips').innerHTML = [...categories, ...(state.extra.length ? ['自選'] : [])]
-    .map((n) => btn('cat', n, '', n === cat ? 'active' : '', '', n))
-    .join('') + [['all','全部版本'],['dual','🎬🎤 雙版本'],['mv','🎬 官方MV版'],['karaoke','🎤 官方伴唱版']].map(([v,n])=>btn('verFilter',n,'',v===verFilter?'active':'','',v)).join('')
+  const artistTags = () => {
+    const counts = {}
+    all().forEach((s) => { if (s.artist) counts[s.artist] = (counts[s.artist] || 0) + 1 })
+    return Object.keys(counts).sort((a, b) => a.localeCompare(b, 'zh-TW')).map((n) => [n, counts[n]])
+  }
+  $('#chips').innerHTML =
+    `<span class="catModeToggle" role="group" aria-label="分類方式">${btn('catMode', '語言分類', '', catMode === 'lang' ? 'active' : '', '以國語／台語／粵語／英語標籤分類', 'lang')}${btn('catMode', '歌手分類', '', catMode === 'artist' ? 'active' : '', '以歌手姓名標籤分類', 'artist')}</span>` +
+    (catMode === 'artist'
+      ? btn('catArtist', '全部歌手', '', catArtist === '全部歌手' ? 'active' : '', '', '全部歌手') +
+        artistTags().map(([n, c]) => btn('catArtist', n, '', n === catArtist ? 'active' : '', n + '（' + c + ' 首）', n)).join('')
+      : [...categories, ...(state.extra.length ? ['自選'] : [])]
+          .map((n) => btn('cat', n, '', n === cat ? 'active' : '', '', n))
+          .join('')) +
+    [['all','全部版本'],['dual','🎬🎤 雙版本'],['mv','🎬 官方MV版'],['karaoke','🎤 官方伴唱版']].map(([v,n])=>btn('verFilter',n,'',v===verFilter?'active':'','',v)).join('')
   $('#summary').textContent =
     (queue ? '待唱 ' : tab === 'favs' ? '已收藏 ' : tab === 'recent' ? '最近唱過 ' : q ? '找到 ' : '共 ') +
     arr.length +
@@ -335,7 +351,7 @@ function renderList() {
         ? empty(
             'Search',
             '沒有符合的歌曲',
-            freshOnly || cat !== '全部'
+            freshOnly || cat !== '全部' || catArtist !== '全部歌手'
               ? btn('searchAll', '搜尋全部歌曲', 'Search', 'solid')
               : guest
                 ? btn('browse', '回到歌庫')
@@ -1899,6 +1915,7 @@ function act(a, id = '', target) {
     case 'searchAll':
       tab = 'all'
       cat = '全部'
+      catArtist = '全部歌手'
       setFresh(false)
       $('#list').scrollTop = 0
       renderList()
@@ -1915,6 +1932,16 @@ function act(a, id = '', target) {
     case 'cat':
       if (id === '自選' || id === '全部') setFresh(false)
       cat = id
+      $('#list').scrollTop = 0
+      renderList()
+      break
+    case 'catMode':
+      catMode = id === 'artist' ? 'artist' : 'lang'
+      $('#list').scrollTop = 0
+      renderList()
+      break
+    case 'catArtist':
+      catArtist = id
       $('#list').scrollTop = 0
       renderList()
       break

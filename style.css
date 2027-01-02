@@ -2327,3 +2327,17 @@ html,body{overflow-y:auto;touch-action:pan-y}
 .artistHead{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;margin:10px 0 2px;background:rgba(30,27,48,.96);border:1px solid rgba(255,255,255,.08);border-radius:10px;font-weight:700;font-size:15px;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .artistHead span{font-weight:400;font-size:12px;opacity:.75;flex:0 0 auto}
 @media(orientation:landscape){.artistHead{padding:5px 10px;font-size:13px;margin:6px 0 2px}}
+
+/* 分類模式切換：語言標籤（國語/台語/粵語/英語）⇄ 歌手姓名標籤 */
+.catModeToggle{display:inline-flex;flex:0 0 auto;gap:0;padding:2px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.04)}
+.chips .catModeToggle button{min-height:28px;padding:0 12px;font-size:13px;background:transparent;color:#c3c1d8;white-space:nowrap}
+.chips .catModeToggle button.active{background:#ffb340;color:#241a00;font-weight:700;box-shadow:none}
+.chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding-bottom:2px}
+.chips button{flex:0 0 auto;white-space:nowrap}
+.hk-cats{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;padding-bottom:4px;max-width:100%}
+.hk-cats .hk-chip{flex:0 0 auto;white-space:nowrap}
+.hk-catmode{display:inline-flex;flex:0 0 auto;gap:0;padding:2px;border:1px solid #3f3f6e;border-radius:999px;background:rgba(255,255,255,.04)}
+.hk-catmode .hk-chip{border:0;background:transparent;padding:5px 12px}
+.hk-catmode .hk-chip.active{background:#ffb340;color:#241a00;font-weight:700}
+@media(orientation:landscape){.chips .catModeToggle button{min-height:26px;padding:0 10px;font-size:12px}.hk-catmode .hk-chip{padding:4px 10px;font-size:12px}}
+@media(max-width:380px){.chips .catModeToggle button{padding:0 9px;font-size:12px}}
