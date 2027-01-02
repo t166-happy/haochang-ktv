@@ -1,4 +1,4 @@
-import { songs, presets } from './songs.js?v=4'
+import { songs, presets } from './songs.js?v=5'
 import {
   clean,
   h,
@@ -216,7 +216,8 @@ function setTab(t) {
   $('#list').scrollTop = 0
   renderList()
 }
-const categories = ['全部', '國語經典', '台語金曲', '男女對唱']
+const categories = ['全部', '國語', '台語', '粵語', '英語', '男女對唱']
+const LANGUAGES = ['國語', '台語', '粵語', '英語']
 function getList() {
   const value = $('#q').value.trim()
   let source =
@@ -243,6 +244,7 @@ function getList() {
   else if (verFilter==='mv') source=source.filter(t=>t.v?.[0])
   else if (verFilter==='karaoke') source=source.filter(t=>t.v?.[1])
   if (cat === '自選') source = source.filter((t) => t.id.startsWith('u'))
+  else if (LANGUAGES.includes(cat)) source = source.filter((t) => (t.lang || '國語') === cat)
   else if (cat !== '全部') source = source.filter((t) => t.category === cat)
   if (value) {
     let id = extractID(value),
@@ -252,7 +254,7 @@ function getList() {
         ? s.v.includes(id)
         : words.every(
             (w) =>
-              clean(s.title + s.artist + s.id + s.category + (s.zy || '')).includes(w) ||
+              clean(s.title + s.artist + s.id + s.category + (s.lang || '') + (s.zy || '')).includes(w) ||
               w === s.title.length + '字',
           ),
     )
@@ -312,7 +314,7 @@ function renderList() {
         k = queue ? s.index : s.id
       const subtitle = queue
         ? (s.person ? s.person + ' · ' : '') + s.artist + ' · ' + verLabel(s.version ?? (s.v?.[1]?1:0),s)
-        : s.artist + ' · ' + verBadge(s) + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
+        : s.artist + ' · ' + (s.lang ? s.lang + ' · ' : '') + verBadge(s) + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
       return `<div class="song ${current ? 'current' : ''}" data-song="${s.id}">
    <button class="songMain" data-go="${queue ? 'playQ' : guest ? 'queue' : 'playSong'}" data-id="${k}" title="${guest ? '點歌' : '播放'} ${h(s.title)}">
    <span class="art" style="--x:${0.25 + (art % 4) * 33.16}%;--y:${0.25 + Math.floor(art / 4) * 33.16}%">${current ? beat : ''}</span>

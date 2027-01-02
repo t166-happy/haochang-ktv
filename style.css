@@ -1130,7 +1130,7 @@ input[type='checkbox'] {
   text-align: center;
   font-size: clamp(20px, 2.1vw, 36px);
   font-weight: 750;
-  color: #ff84b3;
+  color: #ffffff;
   line-height: 1.38;
   white-space: pre-line;
 }
@@ -1883,7 +1883,7 @@ body.remote #premiumBtn,
   pointer-events: none;
 }
 .stage.warmup #lyrics small {
-  color: #ffc0d7;
+  color: rgba(255,255,255,.75);
   font-size: 0.7em;
 }
 #content .iosNotice {

@@ -3,7 +3,7 @@
 // ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
 // 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
 // 說明與限制見 KARAOKE.md。
-import { KTV_SONGS, categoryOrder } from "./songs.js?v=4";
+import { KTV_SONGS, categoryOrder, LANGUAGES, langOf } from "./songs.js?v=5";
 
 /* ================= 純函式（可單元測試） ================= */
 
@@ -256,9 +256,9 @@ body.hk-tv .hk-overlay-tools{display:none}
 .hk-song-overlay.ending .hk-song-next{animation:none}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
 @media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
-.hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
+.hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all;color:#fff}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
-.hk-next{opacity:.55;margin-top:8px;font-size:.62em}
+.hk-next{opacity:.75;margin-top:8px;font-size:.62em;color:#fff}
 .hk-progress{height:5px;background:#2b2b44;border-radius:3px;margin-top:12px;overflow:hidden}
 .hk-progress i{display:block;height:100%;background:#ffb340;width:0}
 .hk-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
@@ -537,7 +537,7 @@ const HTML = `
   </div>
   <div class="hk-panel">
     <h3>📝 字幕導唱（歌詞自動匯入）</h3>
-    <div class="hk-row"><button class="hk-btn primary" id="hkAutoLrc" type="button">🤖 自動找歌詞匯入</button><span class="hk-note" id="hkAutoLrcInfo">切歌時自動搜尋公開歌詞來源（LRCLIB 同步歌詞）並套用，不用手動貼。</span></div>
+    <div class="hk-row"><button class="hk-btn primary" id="hkAutoLrc" type="button">🤖 自動找歌詞匯入</button><span class="hk-note" id="hkAutoLrcInfo">切歌時自動搜尋多個公開歌詞來源（LRCLIB／AMLL TTML DB／Lastwave Lyrics 同步歌詞，找不到再用純文字歌詞估算時間軸）並套用，不用手動貼。</span></div>
     <label>貼上 LRC 歌詞（支援逐字 &lt;mm:ss.xx&gt; 時間軸）</label>
     <textarea id="hkLrcText" placeholder="[00:12.00]第一句歌詞&#10;[00:16.50]&lt;00:16.50&gt;逐&lt;00:17.00&gt;字&lt;00:17.50&gt;變色"></textarea>
     <div class="hk-row" style="margin-top:8px">
@@ -567,8 +567,8 @@ const HTML = `
     <label>字體大小 <span id="hkFontVal">34</span>px</label>
     <input type="range" id="hkFont" min="20" max="64" value="34" style="width:100%">
     <div class="hk-row">
-      <label style="flex:1">已唱顏色<input type="color" id="hkSungColor" value="#ffb340" style="width:100%"></label>
-      <label style="flex:1">未唱顏色<input type="color" id="hkUnsungColor" value="#8f8cb5" style="width:100%"></label>
+      <label style="flex:1">已唱顏色（藍）<input type="color" id="hkSungColor" value="#38b6ff" style="width:100%"></label>
+      <label style="flex:1">未唱顏色（白）<input type="color" id="hkUnsungColor" value="#ffffff" style="width:100%"></label>
     </div>
   </div>
   <div class="hk-panel">
@@ -651,7 +651,7 @@ const S = {
   player: null, playerReady: false, pendingVideo: null, pendingPlaylist: null,
   origId: null, backId: null, version: "orig", nowPlaying: null,
   lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1,
-  font: store.get("font", 34), sung: store.get("sung", "#ffb340"), unsung: store.get("unsung", "#8f8cb5"),
+  font: store.get("font", 34), sung: store.get("sung", "#38b6ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱配色：白字，唱到變藍 */
   audioCtx: null, mediaSrc: null, gains: null, vocalMode: "original",
   micStream: null, micAnalyser: null, micGain: null, pitchBuf: null,
   pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
@@ -660,6 +660,9 @@ const S = {
   library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
   scoring: null, role: "host", roomCode: null, channel: null,
 };
+// 舊版導唱配色（橘黃/灰紫）自動遷移為白字、唱到變藍
+if (S.sung === "#ffb340") { S.sung = "#38b6ff"; store.set("sung", S.sung); }
+if (S.unsung === "#8f8cb5") { S.unsung = "#ffffff"; store.set("unsung", S.unsung); }
 function toast(msg) { const el = $("hkCents"); if (el) el.textContent = msg; console.info("[karaoke]", msg); }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
@@ -725,12 +728,13 @@ async function buildLibrary() {
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（統一曲庫 ${KTV_SONGS.length}：原327＋官方MV13，已去重；只收官方版，素人自彈自唱已移除；我的新增 ${mine.length}）`;
+  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（統一曲庫 ${KTV_SONGS.length} 首，已去重；國語／台語／粵語／英語分類；只收官方版，素人自彈自唱已移除；我的新增 ${mine.length}）`;
   renderCats(); renderSongs();
 }
 function categories() {
   const present = [...new Set(S.library.map((s) => s.category).filter(Boolean))];
-  return categoryOrder.filter((c) => c === "全部" || present.includes(c))
+  const langs = LANGUAGES.filter((l) => S.library.some((s) => langOf(s) === l));
+  return ["全部", ...langs, ...categoryOrder.filter((c) => c !== "全部" && !LANGUAGES.includes(c) && present.includes(c))]
     .concat(present.filter((c) => !categoryOrder.includes(c)));
 }
 function renderCats() {
@@ -743,13 +747,13 @@ function filteredSongs() {
   const q = $("hkSearch").value.trim().toLowerCase();
   return S.library.filter((s) =>
     (S.verFilter==="all" || (S.verFilter==="dual" ? s.videoId&&s.backingId : S.verFilter==="mv" ? s.videoId||s.playlistId : s.backingId)) &&
-    (S.category === "全部" || s.category === S.category) &&
-    (!q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || (s.category || "").includes(q)));
+    (S.category === "全部" || (LANGUAGES.includes(S.category) ? langOf(s) === S.category : s.category === S.category)) &&
+    (!q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || (s.category || "").includes(q) || langOf(s).includes(q)));
 }
 function renderSongs() {
   const list = filteredSongs().slice(0, 200);
   $("hkSongs").innerHTML = list.length ? list.map((s) => `
-    <div class="hk-song"><div class="t"><b>${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category)}・${hkVerBadge(s)}${s.note ? "・" + esc(s.note) : ""}</small></div>
+    <div class="hk-song"><div class="t"><b>${esc(s.title)}</b><small>${esc(s.artist)}・${esc(langOf(s))}・${esc(s.category)}・${hkVerBadge(s)}${s.note ? "・" + esc(s.note) : ""}</small></div>
     ${s.videoId?`<button type="button" class="hk-btn" data-queue="${esc(s.id)}" data-ver="orig">＋點歌MV版</button>`:""}${s.backingId?`<button type="button" class="hk-btn" data-queue="${esc(s.id)}" data-ver="back">＋點歌伴唱版</button>`:""}
     <button type="button" class="hk-btn primary" data-play="${esc(s.id)}">▶ 播放</button></div>`).join("")
     : `<p class="hk-note">找不到符合的歌曲，換個關鍵字，或在下方新增歌曲。</p>`;
@@ -801,39 +805,106 @@ function requestPlay(song) {
 }
 
 
-/* 歌詞自動匯入：公開歌詞 API（LRCLIB 同步歌詞）自動搜尋、比對、套用與快取。
-   YouTube 留言需 API key，不能把 key 放在公開網頁，故不爬取留言；留言解析保留為備援。 */
+/* 歌詞自動匯入（多來源）：切歌時自動搜尋公開歌詞 API 並套用，不用手動貼。
+   同步歌詞來源（免金鑰公開 API）：LRCLIB、AMLL TTML DB（api.amll.dev，CORS 全開放）、
+   Lastwave Lyrics（clashgram.org，依其要求標示來源）。
+   找不到同步歌詞時，改用純文字歌詞（LRCLIB/AMLL plainLyrics、Lyrics.ovh 公開 API）
+   依歌曲長度估算時間軸套用，可用 ± 微調對齊。
+   不爬取歌詞網站頁面、不繞過條款；YouTube 留言需 API key 不能放公開網頁，留言解析保留為備援。 */
+export function plainToEstimatedLrc(plain, durationSec, title = "", artist = "") {
+  const lines = String(plain || "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    .filter((s) => !/^\[.*\]$/.test(s));
+  if (lines.length < 4) return "";
+  const dur = durationSec > 60 ? durationSec : 240;
+  const start = Math.min(12, dur * 0.04), end = Math.max(start + 30, dur - 8);
+  const weights = lines.map((s) => Math.max(6, Math.min(20, s.length)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let t = start;
+  const fmt = (sec) => `[${String(Math.floor(sec / 60)).padStart(2, "0")}:${(sec % 60).toFixed(2).padStart(5, "0")}]`;
+  const out = [`[ti:${title}]`, `[ar:${artist}]`, "[by:純文字歌詞估算時間軸，可用微調對齊]"];
+  lines.forEach((line, i) => { out.push(fmt(t) + line); t += ((end - start) * weights[i]) / total; });
+  return out.join("\n");
+}
 let autoLrcToken = 0;
-async function autoFetchLyrics(song) {
+async function autoFetchLyrics(song, force = false) {
   const info = $("hkAutoLrcInfo");
   if (!song?.title) return;
-  const key = "autoLrc-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
-  const cached = store.get(key, null);
-  if (cached) { applyLrc(cached); if (info) info.textContent = `✅ 已自動匯入歌詞（快取）：${song.title}`; return; }
+  const key = "autoLrc2-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+  if (!force) {
+    const cached = store.get(key, null);
+    if (cached?.lrc) { applyLrc(cached.lrc); const ta = $("hkLrcText"); if (ta) ta.value = cached.lrc; if (info) info.textContent = `✅ 已自動匯入歌詞（快取・${cached.source || "公開歌詞來源"}）：${song.title}`; return; }
+  }
   const token = ++autoLrcToken;
-  if (info) info.textContent = `🤖 自動搜尋歌詞中：${song.artist || ""} ${song.title}…`;
-  const clean = (s) => String(s || "").replace(/\(.*?\)|（.*?）|\[.*?\]/g, "").trim();
-  const norm = (s) => clean(s).toLowerCase().replace(/[\s\-_·・,，。!！?？'"]/g, "");
+  if (info) info.textContent = `🤖 自動搜尋歌詞中（LRCLIB／AMLL／Lastwave／Lyrics.ovh）：${song.artist || ""} ${song.title}…`;
+  const clean = (s) => String(s || "").replace(/\(.*?\)|（.*?）|\[.*?\]/g, "").replace(/\b(feat\.?|ft\.?)\b.*$/i, "").trim();
+  // 繁簡對照（僅供比對評分，避免繁體歌名對不到簡體資料庫）
+  const T2S = { "髮":"发","愛":"爱","國":"国","語":"语","臺":"台","灣":"湾","們":"们","這":"这","裡":"里","麼":"么","為":"为","來":"来","時":"时","會":"会","過":"过","還":"还","麼":"么","點":"点","開":"开","關":"关","聽":"听","說":"说","話":"话","夢":"梦","淚":"泪","傷":"伤","離":"离","別":"别","遠":"远","邊":"边","風":"风","雲":"云","月":"月","長":"长","門":"门","問":"问","間":"间","陽":"阳","陰":"阴","誰":"谁","讓":"让","給":"给","對":"对","應":"应","當":"当","從":"从","後":"后","裡":"里","無":"无","萬":"万","與":"与","東":"东","車":"车","馬":"马","龍":"龙","鳳":"凤","書":"书","畫":"画","樂":"乐","歡":"欢","慶":"庆","歲":"岁","廣":"广","場":"场","裡":"里","寶":"宝","貝":"贝","實":"实","現":"现","發":"发","達":"达","進":"进","選":"选","邊":"边","還":"还","這":"这","進":"进","遠":"远","運":"运","過":"过","道":"道","達":"达","邊":"边" };
+  const norm = (s) => clean(s).toLowerCase().split("").map((c) => T2S[c] || c).join("").replace(/[\s\-_·・,，。!！?？'"&＆、/]/g, "");
+  const title = clean(song.title), artist = clean((song.artist || "").split(/[、,&＆/]/)[0]);
+  const dur = getDuration();
+  const scoreOf = (x) => {
+    let sc = 0;
+    const xt = norm(x.trackName || x.name || ""), st = norm(title);
+    if (xt && xt === st) sc += 50; else if (xt && st && (xt.includes(st) || st.includes(xt))) sc += 25;
+    const xa = norm(x.artistName || ""), sa = norm(artist);
+    if (sa && xa && (xa.includes(sa) || sa.includes(xa))) sc += 30;
+    if (dur > 30 && x.duration) sc -= Math.min(25, Math.abs(x.duration - dur) / 2);
+    return sc;
+  };
+  const fetchJson = async (url, headers = {}) => {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 9000);
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/json", ...headers }, signal: ctl.signal });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  };
+  const q1 = new URLSearchParams({ track_name: title, artist_name: artist });
+  const sources = [
+    { name: "LRCLIB 同步歌詞", url: "https://lrclib.net/api/search?" + q1 },
+    { name: "AMLL TTML DB 同步歌詞", url: "https://api.amll.dev/v1/lrclib/search?" + new URLSearchParams({ track_name: title, artist_name: artist, pageSize: "20" }) },
+    { name: "Lastwave Lyrics 同步歌詞（clashgram.org）", url: "https://clashgram.org/api/search?" + q1, headers: { "X-Client-ID": "haochang-ktv" } },
+  ];
   try {
-    const q = new URLSearchParams({ track_name: clean(song.title), artist_name: clean(song.artist) });
-    const res = await fetch("https://lrclib.net/api/search?" + q, { headers: { Accept: "application/json" } });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const list = await res.json();
-    const dur = getDuration();
-    const scored = (Array.isArray(list) ? list : []).filter((x) => x.syncedLyrics).map((x) => {
-      let sc = 0;
-      if (norm(x.trackName) === norm(song.title)) sc += 50; else if (norm(x.trackName).includes(norm(song.title))) sc += 25;
-      if (song.artist && norm(x.artistName).includes(norm(song.artist))) sc += 30;
-      if (dur > 30 && x.duration) sc -= Math.min(30, Math.abs(x.duration - dur));
-      return { x, sc };
-    }).sort((a, b) => b.sc - a.sc);
+    const settled = await Promise.allSettled(sources.map((s) => fetchJson(s.url, s.headers)));
     if (token !== autoLrcToken) return;
-    if (!scored.length || scored[0].sc < 20) { if (info) info.textContent = `⚠️ 自動搜尋不到《${song.title}》同步歌詞，可用下方留言解析備援。`; return; }
-    const lrc = scored[0].x.syncedLyrics;
-    store.set(key, lrc);
-    $("hkLrcText").value = lrc;
-    applyLrc(lrc);
-    if (info) info.textContent = `✅ 已自動匯入歌詞：${scored[0].x.artistName}《${scored[0].x.trackName}》（LRCLIB 同步歌詞）`;
+    const candidates = [];
+    settled.forEach((r, i) => {
+      if (r.status !== "fulfilled" || !Array.isArray(r.value)) return;
+      for (const x of r.value) candidates.push({ x, source: sources[i].name, sc: scoreOf(x) });
+    });
+    const synced = candidates.filter((c) => c.x.syncedLyrics && parseLRC(c.x.syncedLyrics).lines.length >= 4)
+      .sort((a, b) => b.sc - a.sc);
+    if (synced.length && synced[0].sc >= 25) {
+      const best = synced[0], lrc = best.x.syncedLyrics;
+      store.set(key, { lrc, source: best.source, kind: "synced" });
+      const ta = $("hkLrcText"); if (ta) ta.value = lrc;
+      applyLrc(lrc);
+      if (info) info.textContent = `✅ 已自動匯入歌詞：${best.x.artistName || artist}《${best.x.trackName || title}》（${best.source}）`;
+      return;
+    }
+    // 純文字歌詞備援：先用已查到的 plainLyrics（需歌名+歌手高分比對），再查 Lyrics.ovh
+    let plain = "", plainSource = "";
+    const plains = candidates.filter((c) => c.x.plainLyrics && c.sc >= 50).sort((a, b) => b.sc - a.sc);
+    if (plains.length) { plain = plains[0].x.plainLyrics; plainSource = plains[0].source.replace("同步歌詞", "純文字歌詞"); }
+    if (!plain && artist) {
+      try {
+        const ovh = await fetchJson(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`);
+        if (token !== autoLrcToken) return;
+        if (ovh?.lyrics) { plain = ovh.lyrics; plainSource = "Lyrics.ovh 純文字歌詞"; }
+      } catch { /* 來源失敗就往下走備援提示 */ }
+    }
+    if (plain) {
+      const lrc = plainToEstimatedLrc(plain, dur, title, artist);
+      if (lrc) {
+        store.set(key, { lrc, source: plainSource + "（估算時間軸）", kind: "plain-estimated" });
+        const ta = $("hkLrcText"); if (ta) ta.value = lrc;
+        applyLrc(lrc);
+        if (info) info.textContent = `✅ 已自動匯入歌詞：${artist}《${title}》（${plainSource}，時間軸為估算，可用下方 ± 微調對齊）`;
+        return;
+      }
+    }
+    if (info) info.textContent = `⚠️ 多來源都找不到《${title}》歌詞，可用下方留言解析備援，或按「自動找歌詞匯入」重試。`;
   } catch (e) {
     if (info) info.textContent = "⚠️ 歌詞自動搜尋失敗（網路或來源限制），可用下方留言解析備援。";
   }
@@ -1331,7 +1402,7 @@ function bind() {
   const hkToggle=(btnId,elId)=>{const b=$(btnId),e=$(elId);if(b&&e)b.onclick=()=>{e.hidden=!e.hidden;b.classList.toggle("active",!e.hidden);};};
   hkToggle("hkToggleLyrics","hkLyricsOverlay"); hkToggle("hkTogglePitch","hkPitchOverlay");
   const land=$("hkLandscape"); if(land) land.onclick=()=>window.KTV_MAIN?.landscape?.();
-  const autoBtn=$("hkAutoLrc"); if(autoBtn) autoBtn.onclick=()=>autoFetchLyrics(window.KTV_MAIN?.current?.()||S.nowPlaying);
+  const autoBtn=$("hkAutoLrc"); if(autoBtn) autoBtn.onclick=()=>autoFetchLyrics(window.KTV_MAIN?.current?.()||S.nowPlaying, true);
   $("hkTvBtn").onclick = () => {
     const on = document.body.classList.toggle("hk-tv");
     if (on) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1491,4 +1562,4 @@ if (typeof document !== "undefined") {
   else init();
 }
 if (typeof window !== "undefined") window.addEventListener("ktv-song-ended", () => { if (S.scoring) stopScoring(true); });
-if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, parseCommentLyrics, extractYouTubeId, detectPitch, parseMelody, gradeForScore };
+if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, parseCommentLyrics, plainToEstimatedLrc, extractYouTubeId, detectPitch, parseMelody, gradeForScore };
