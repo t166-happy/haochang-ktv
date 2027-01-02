@@ -229,16 +229,16 @@ const CSS = `
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
-.hk-lyrics{position:absolute;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;z-index:5;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:6px 12px 8px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
+.hk-lyrics{position:absolute;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;z-index:5;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:2px 10px 5px;text-align:center;text-shadow:none}
 .hk-lyrics[hidden]{display:none}
-.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:56px;top:auto;width:auto;height:60px;z-index:4;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:0 10px}
+.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:62px;top:auto;width:auto;height:54px;z-index:4;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:0 10px}
 .hk-pitch-overlay[hidden]{display:none}
 .hk-pitch-overlay canvas{width:100%;height:60px;display:block;background:transparent!important;border:0}
 .hk-overlay-tools{position:static!important;inset:auto!important;width:auto!important;height:auto!important;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;margin:0;padding:0 0 10px;background:transparent}
 #stage .hk-overlay-tools{display:none!important}
 #stage .hk-lyrics,#stage .hk-pitch-overlay{inset:auto;left:0;right:0;width:auto}
 #stage .hk-lyrics{bottom:0;height:auto}
-#stage .hk-pitch-overlay{bottom:56px;height:60px}
+#stage .hk-pitch-overlay{bottom:62px;height:54px}
 .hk-overlay-tools button{flex:0 0 auto!important;align-self:center;width:auto!important;height:28px!important;min-height:28px!important;max-height:28px;background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:0 10px;font-size:11px;line-height:1;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 body.hk-tv .hk-overlay-tools{display:none}
@@ -256,9 +256,9 @@ body.hk-tv .hk-overlay-tools{display:none}
 .hk-song-overlay.ending .hk-song-next{animation:none}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
 @media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
-.hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all;color:#fff}
+.hk-line{font-weight:800;line-height:1.3;letter-spacing:.02em;word-break:break-all;color:#fff;min-height:1.3em;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.95)) drop-shadow(0 0 2px rgba(0,0,0,.9))}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
-.hk-next{opacity:.75;margin-top:8px;font-size:.62em;color:#fff}
+.hk-next{opacity:.92;margin-top:2px;color:#fff}
 .hk-progress{height:5px;background:#2b2b44;border-radius:3px;margin-top:12px;overflow:hidden}
 .hk-progress i{display:block;height:100%;background:#ffb340;width:0}
 .hk-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
@@ -301,7 +301,7 @@ body.hk-tv .hk-overlay-tools{display:none}
 body.hk-tv .hk-tabs,body.hk-tv #hkViewLibrary{display:none!important}
 body.hk-tv .hk-side{display:none}
 body.hk-tv .hk-grid{grid-template-columns:1fr;max-width:none}
-body.hk-tv .hk-line{font-size:64px!important}
+body.hk-tv .hk-line{font-size:clamp(28px,4vw,44px)!important}
 body.hk-phone .hk-main .hk-panel:not(.hk-keep){display:none}
 
 /* ===== 全站分頁整理：歌唱清爽、功能各歸分頁、移除重複入口 ===== */
@@ -349,7 +349,7 @@ body.hk-phone main .browser,body.hk-phone main .left{display:none!important}
 .console .controls>#fs{order:5}
 #singBar{flex-wrap:wrap;justify-content:center}
 #singBar button{flex:1 1 30%;min-width:0;padding:0 4px;font-size:13px}
-.hk-line{font-size:clamp(18px,5.2vw,26px)}
+.hk-line{font-size:clamp(17px,5vw,21px)}
 .hk-song-overlay{max-width:76%}
 .ktv-tools{justify-content:center}
 .ktv-tools button{flex:0 1 auto;min-width:0;padding:0 10px;font-size:13px}
@@ -361,10 +361,10 @@ header .bar{justify-content:center}
 @media(max-height:520px) and (orientation:landscape){
 .ktv-tabs{padding:4px 0;gap:4px}
 .ktv-tab{font-size:12px;padding:5px 2px;border-radius:9px}
-#stage .hk-pitch-overlay{bottom:42px;height:42px}
+#stage .hk-pitch-overlay{bottom:50px;height:42px}
 .hk-pitch-overlay canvas,#hkPitch{height:42px}
 .hk-lyrics{padding:2px 10px 4px}
-.hk-line{font-size:20px}
+.hk-line{font-size:18px}
 .hk-next{display:none}
 .console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
 .hk-overlay-tools{padding-bottom:4px}
@@ -564,10 +564,10 @@ const HTML = `
       <button class="hk-btn" id="hkOffPlus1" type="button">＋1s</button>
       <button class="hk-btn" id="hkOffReset" type="button">歸零</button>
     </div>
-    <label>字體大小 <span id="hkFontVal">34</span>px</label>
-    <input type="range" id="hkFont" min="20" max="64" value="34" style="width:100%">
+    <label>字體大小 <span id="hkFontVal">24</span>px</label>
+    <input type="range" id="hkFont" min="16" max="40" value="24" style="width:100%">
     <div class="hk-row">
-      <label style="flex:1">已唱顏色（藍）<input type="color" id="hkSungColor" value="#38b6ff" style="width:100%"></label>
+      <label style="flex:1">已唱顏色（藍）<input type="color" id="hkSungColor" value="#00d4ff" style="width:100%"></label>
       <label style="flex:1">未唱顏色（白）<input type="color" id="hkUnsungColor" value="#ffffff" style="width:100%"></label>
     </div>
   </div>
@@ -651,7 +651,7 @@ const S = {
   player: null, playerReady: false, pendingVideo: null, pendingPlaylist: null,
   origId: null, backId: null, version: "orig", nowPlaying: null,
   lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1,
-  font: store.get("font", 34), sung: store.get("sung", "#38b6ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱配色：白字，唱到變藍 */
+  font: store.get("font", 24), sung: store.get("sung", "#00d4ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱配色：白字，唱到變藍 */
   audioCtx: null, mediaSrc: null, gains: null, vocalMode: "original",
   micStream: null, micAnalyser: null, micGain: null, pitchBuf: null,
   pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
@@ -661,7 +661,8 @@ const S = {
   scoring: null, role: "host", roomCode: null, channel: null,
 };
 // 舊版導唱配色（橘黃/灰紫）自動遷移為白字、唱到變藍
-if (S.sung === "#ffb340") { S.sung = "#38b6ff"; store.set("sung", S.sung); }
+if (S.sung === "#ffb340" || S.sung === "#38b6ff") { S.sung = "#00d4ff"; store.set("sung", S.sung); }
+if (S.font === 34) { S.font = 24; store.set("font", S.font); } /* 舊預設 34px 太大遮影片，改適中 24px（手機再依舞台寬度縮放） */
 if (S.unsung === "#8f8cb5") { S.unsung = "#ffffff"; store.set("unsung", S.unsung); }
 function toast(msg) { const el = $("hkCents"); if (el) el.textContent = msg; console.info("[karaoke]", msg); }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -924,17 +925,27 @@ function renderLyrics(t, force = false) {
   const tt = t - S.offset;
   let idx = -1;
   for (let i = 0; i < lines.length; i++) { if (tt >= lines[i].start) idx = i; else break; }
+  const idxEff = Math.max(0, idx);
+  /* 上下兩行交替定位：下一句白字所在位置，唱到時導唱（藍）直接重疊對齊同一位置，不跳行 */
+  const slots = [lineEl, nextEl];
+  const curEl = slots[idxEff % 2], nextSlotEl = slots[1 - (idxEff % 2)];
   if (idx !== S.curLine || force) {
     S.curLine = idx;
-    const cur = lines[Math.max(0, idx)];
-    lineEl.style.fontSize = S.font + "px";
-    lineEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
-    nextEl.style.fontSize = Math.round(S.font * 0.62) + "px";
-    nextEl.textContent = lines[idx + 1]?.text || "";
+    const cur = lines[idxEff];
+    /* 字體適中不遮影片：依舞台寬度縮放，長句再縮小；兩行同字級對齊 */
+    const stageW = $("hkLyricsOverlay")?.clientWidth || window.innerWidth || 390;
+    const tv = document.body.classList.contains("hk-tv");
+    let size = Math.min(S.font, Math.max(17, stageW * (tv ? 0.045 : 0.052)));
+    const longest = Math.max(cur.text.length, (lines[idxEff + 1]?.text || "").length, 1);
+    if (longest > 13) size = Math.max(15, size * 13 / longest);
+    for (const el of slots) el.style.fontSize = Math.round(size) + "px";
+    curEl.classList.remove("hk-next"); nextSlotEl.classList.add("hk-next");
+    curEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
+    nextSlotEl.textContent = lines[idxEff + 1]?.text || "";
   }
-  const cur = lines[Math.max(0, idx)];
+  const cur = lines[idxEff];
   if (!cur) return;
-  const spans = lineEl.querySelectorAll(".w");
+  const spans = curEl.querySelectorAll(".w");
   cur.words.forEach((w, i) => {
     const p = Math.max(0, Math.min(1, (tt - w.start) / Math.max(0.05, w.end - w.start))) * 100;
     const el = spans[i]; if (!el) return;
