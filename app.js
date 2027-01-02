@@ -1317,6 +1317,7 @@ document.addEventListener('input', (e) => {
     if (t.id === 'delay') {
       delay = Number(t.value)
       saveSub()
+      scheduleSaveSubsToDb()
     }
     if (t.id.startsWith('fx')) music.input(t)
   }
@@ -1398,6 +1399,11 @@ document.addEventListener('change', async (e) => {
       if (file.size > 524288) throw Error('字幕檔請小於 512 KB')
       let lines = parseText(await file.text())
       if (!lines.length) throw Error('未找到時間碼，請使用 LRC、SRT 或 VTT')
+      // 所有歌詞先用 Google 翻譯成繁體中文再引用
+      try {
+        const tr = await window.HaochangKaraoke?.translateTextsToZhTw(lines.map((l) => l.text))
+        if (tr?.map) lines = lines.map((l) => ({ ...l, text: tr.map.get(String(l.text).trim()) || l.text }))
+      } catch {}
       subs = lines
       delay = 0
       showSub = true
@@ -1614,10 +1620,38 @@ function captions() {
     'caption',
     '字幕與歌詞',
     `<p>YouTube 優先用影片裡的動態歌詞。可在影片的 CC 按鈕切換現有字幕。</p>${box('請求開啟 YouTube 字幕（重新載入播放器生效）', 'autoCaption', opts.cc)}
- <hr><h3>匯入自己的同步字幕</h3><p>支援 LRC、SRT、VTT。只使用有權使用的字幕，顯示於影片下方。每支影片分開記憶，音訊和字幕都不會上傳。</p>
+ <hr><h3>匯入自己的同步字幕</h3><p>支援 LRC、SRT、VTT。只使用有權使用的字幕，顯示於影片下方。匯入後先用 Google 翻譯成繁體中文再引用；調整延後秒數後，歌詞會自動存入資料庫，下次自動引用。</p>
  ${btn('subFile', '選擇字幕檔', 'FileText', 'outline')}<input type="file" accept=".lrc,.srt,.vtt" hidden id="captionFile">
  ${subs.length ? `<div class="box">已讀取 ${subs.length} 句${box('顯示雙行字幕', 'subToggle', showSub)}${slide('延後顯示', 'delay', delay, -10, 10, 0.1, ' 秒')}${btn('subRemove', '移除字幕', 'Trash2')}</div>` : ''}`,
   )
+}
+let subDbTimer
+function scheduleSaveSubsToDb() {
+  clearTimeout(subDbTimer)
+  subDbTimer = setTimeout(async () => {
+    if (!subs.length || now.local || !window.HaochangKaraoke?.saveLyricsToDb) return
+    const fmt = (sec) => {
+      const t = Math.max(0, sec)
+      return `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]`
+    }
+    const lrc = [
+      `[ti:${now.title}]`,
+      `[ar:${now.artist || ''}]`,
+      `[by:好唱KTV・Google翻譯繁體中文・秒數已調整 ${delay >= 0 ? '+' : ''}${Number(delay).toFixed(1)} 秒並存入資料庫]`,
+      '[offset:0]',
+      ...subs.map((l) => fmt(l.t + delay) + l.text),
+    ].join('\n')
+    try {
+      const ok = await window.HaochangKaraoke.saveLyricsToDb({
+        title: now.title,
+        artist: now.artist,
+        language: now.lang || null,
+        youtube_id: videoID() || null,
+        lrc,
+      })
+      if (ok) say('☁️ 調整後歌詞已存入資料庫', 2600)
+    } catch {}
+  }, 900)
 }
 function saveSub() {
   if (!now.local) put('cc-' + sid(), subs.length ? { lines: subs, delay } : null)

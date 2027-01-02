@@ -120,6 +120,40 @@ export function parseCommentLyrics(text) {
   return { lines: dedup, lrc: dedup.map(v=>fmt(v.start)+v.text).join("\n") };
 }
 
+
+export function formatLrcTime(sec) {
+  const t = Math.max(0, Number(sec) || 0);
+  return `[${String(Math.floor(t / 60)).padStart(2, "0")}:${(t % 60).toFixed(2).padStart(5, "0")}]`;
+}
+// 把使用者調整的秒數「烘焙」進 LRC 時間戳後存入資料庫；下次讀回偏移歸零、不重複套用。
+export function shiftLrcOffset(text, offsetSec) {
+  const parsed = parseLRC(text);
+  const off = Math.round((Number(offsetSec) || 0) * 10) / 10;
+  const out = [];
+  if (parsed.meta.ti) out.push(`[ti:${parsed.meta.ti}]`);
+  if (parsed.meta.ar) out.push(`[ar:${parsed.meta.ar}]`);
+  out.push(`[by:好唱KTV・Google翻譯繁體中文・秒數已調整 ${off >= 0 ? "+" : ""}${off.toFixed(1)} 秒並存入資料庫]`);
+  out.push("[offset:0]");
+  for (const line of parsed.lines) out.push(formatLrcTime(line.start + off) + line.text);
+  return out.join("\n");
+}
+// 拆出 LRC 每行時間戳與歌詞文字，供 Google 翻譯後原位組回（時間軸不變）。
+export function splitLrcLines(text) {
+  return String(text || "").split(/\r?\n/).map((raw) => {
+    const line = raw.trim();
+    const meta = line.match(/^\[([a-zA-Z#]+):([^\]]*)\]$/);
+    if (meta && !/^\d+$/.test(meta[1])) return { kind: "meta", raw: line };
+    const stamps = [...line.matchAll(TS_RE)];
+    if (!stamps.length) return { kind: "other", raw: line };
+    const prefix = stamps.map((m) => m[0]).join("");
+    const body = line.replace(TS_RE, "").replace(WORD_RE, "").trim();
+    return { kind: "lyric", prefix, text: body };
+  }).filter((r) => r.kind !== "other" || r.raw);
+}
+export function joinLrcLines(rows, translatedByText) {
+  return rows.map((r) => r.kind === "lyric" ? r.prefix + (translatedByText.get(r.text) ?? r.text) : r.raw).join("\n");
+}
+
 export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 export function freqToMidi(f) { return 69 + 12 * Math.log2(f / 440); }
 export function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
@@ -749,7 +783,7 @@ const HTML = `
   </div>
   <div class="hk-panel">
     <h3>📝 字幕導唱（歌詞自動匯入）</h3>
-    <div class="hk-row"><button class="hk-btn primary" id="hkAutoLrc" type="button">🤖 自動找歌詞匯入</button><span class="hk-note" id="hkAutoLrcInfo">切歌時自動搜尋多個公開歌詞來源（LRCLIB／AMLL TTML DB／Lastwave Lyrics 同步歌詞，找不到再用純文字歌詞估算時間軸）並套用，不用手動貼。</span></div>
+    <div class="hk-row"><button class="hk-btn primary" id="hkAutoLrc" type="button">🤖 自動找歌詞匯入</button><span class="hk-note" id="hkAutoLrcInfo">切歌時先讀資料庫已調整秒數的歌詞，沒有再自動搜尋多個公開歌詞來源；所有歌詞都先用 Google 翻譯成繁體中文再引用套用，不用手動貼。</span></div>
     <label>貼上 LRC 歌詞（支援逐字 &lt;mm:ss.xx&gt; 時間軸）</label>
     <textarea id="hkLrcText" placeholder="[00:12.00]第一句歌詞&#10;[00:16.50]&lt;00:16.50&gt;逐&lt;00:17.00&gt;字&lt;00:17.50&gt;變色"></textarea>
     <div class="hk-row" style="margin-top:8px">
@@ -768,7 +802,7 @@ const HTML = `
       <textarea id="hkCommentText" placeholder="貼上留言歌詞，例：&#10;0:12 第一句歌詞&#10;【0:16】第二句歌詞&#10;0:20 - 第三句歌詞"></textarea>
       <p class="hk-note" id="hkCommentInfo"></p>
     </div>
-    <label>歌詞對齊微調 <span id="hkOffsetVal">0.0</span> 秒（歌詞太早按＋延後、太晚按−提前；每首歌分別保存）</label>
+    <label>歌詞對齊微調 <span id="hkOffsetVal">0.0</span> 秒（歌詞太早按＋延後、太晚按−提前；每首歌分別保存；調整後自動存入資料庫）</label>
     <div class="hk-row">
       <button class="hk-btn" id="hkOffMinus1" type="button">−1s</button>
       <button class="hk-btn" id="hkOffMinus" type="button">−0.1s</button>
@@ -857,7 +891,7 @@ const S = {
   open: false, source: "yt", // yt | local
   player: null, playerReady: false, pendingVideo: null, pendingPlaylist: null,
   origId: null, backId: null, version: "orig", nowPlaying: null,
-  lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1,
+  lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1, currentLrc: "", currentLrcSource: "", _lyricsSaveTimer: null, _lyricsSavedSig: "",
   font: store.get("font", 24), sung: store.get("sung", "#00d4ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱：白字歌詞，sung=圓點顏色，唱到哪圓點移到哪 */
   audioCtx: null, mediaSrc: null, gains: null, vocalMode: "original",
   micStream: null, micAnalyser: null, micGain: null, pitchBuf: null,
@@ -1046,16 +1080,151 @@ export function plainToEstimatedLrc(plain, durationSec, title = "", artist = "")
   lines.forEach((line, i) => { out.push(fmt(t) + line); t += ((end - start) * weights[i]) / total; });
   return out.join("\n");
 }
+
+/* ===== 歌詞 Google 翻譯繁體中文＋調整秒數存資料庫（2027-01-03）=====
+   所有引用進來的歌詞（自動匯入／貼上／.lrc 檔／留言解析）都先送 Google 翻譯
+   (translate.googleapis.com，免金鑰) 翻成繁體中文 (zh-TW)，時間戳原位保留，
+   再套用導唱；翻譯失敗時保留原文並提示，不中斷唱歌。
+   使用者調整秒數後，歌詞連同調整後時間軸自動存入 Supabase 資料庫
+   (ktv_songs.lrc，append-only 新版本)；下次切到這首歌優先讀資料庫最新版，
+   偏移歸零不重複套用。 */
+async function googleTranslateBatch(texts) {
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const res = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: new URLSearchParams({ q: texts.join("\n") }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const joined = (data?.[0] || []).map((seg) => seg?.[0] || "").join("");
+    const parts = joined.split("\n");
+    if (parts.length === texts.length) return parts;
+    // 行數對不起來時逐行翻，確保不錯位
+    const out = [];
+    for (const t of texts) out.push((await googleTranslateBatch([t]))[0] ?? t);
+    return out;
+  } finally { clearTimeout(timer); }
+}
+export async function translateTextsToZhTw(texts) {
+  const uniq = [...new Set((texts || []).map((t) => String(t || "").trim()).filter((t) => t && /[\p{L}]/u.test(t)))];
+  const map = new Map();
+  let failed = false;
+  let chunk = [], chars = 0;
+  const flush = async () => {
+    if (!chunk.length) return;
+    try {
+      const out = await googleTranslateBatch(chunk);
+      chunk.forEach((t, i) => map.set(t, (out[i] || t).trim() || t));
+    } catch { failed = true; chunk.forEach((t) => map.set(t, t)); }
+    chunk = []; chars = 0;
+  };
+  for (const t of uniq) {
+    if (chunk.length >= 12 || chars + t.length > 1200) await flush();
+    chunk.push(t); chars += t.length + 1;
+  }
+  await flush();
+  return { map, failed };
+}
+export async function translateLrcToZhTw(text) {
+  const rows = splitLrcLines(text);
+  const { map, failed } = await translateTextsToZhTw(rows.filter((r) => r.kind === "lyric").map((r) => r.text));
+  return { lrc: joinLrcLines(rows, map), failed };
+}
+async function applyTranslatedLrc(text, source = "") {
+  const info = $("hkAutoLrcInfo");
+  if (info) info.textContent = "🌐 Google 翻譯繁體中文中…";
+  const { lrc, failed } = await translateLrcToZhTw(text);
+  S.currentLrc = lrc; S.currentLrcSource = source; S._lyricsSavedSig = "";
+  const ta = $("hkLrcText"); if (ta) ta.value = lrc;
+  applyLrc(lrc);
+  if (info) info.textContent = failed
+    ? "⚠️ Google 翻譯暫時失敗，先以原文引用歌詞；網路恢復後按「自動找歌詞匯入」重試。"
+    : `✅ 歌詞已用 Google 翻譯成繁體中文並引用${source ? "（" + source + "）" : ""}；調整秒數後會自動存入資料庫。`;
+  return { lrc, failed };
+}
+function lyricsDbSong(song) {
+  const cur = song || window.KTV_MAIN?.current?.() || S.nowPlaying || {};
+  return {
+    title: cur.title || "", artist: cur.artist || "",
+    language: cur.lang || cur.language || null,
+    youtube_id: cur.videoId || cur.backingId || cur.youtube_id || null,
+    _ids: [cur.videoId, cur.backingId].filter(Boolean),
+  };
+}
+export async function saveLyricsToDb({ title, artist, language, youtube_id, lrc }) {
+  if (!title || !lrc || !window.KtvDb?.saveLyrics) return false;
+  await window.KtvDb.saveLyrics({ title, artist: artist || null, language: language || null, youtube_id: youtube_id || null, lrc });
+  return true;
+}
+async function loadLyricsFromDb(song) {
+  if (!window.KtvDb?.getLatestLyrics) return null;
+  const info = lyricsDbSong(song);
+  try {
+    for (const id of info._ids) {
+      const row = await window.KtvDb.getLatestLyrics({ youtube_id: id });
+      if (row?.lrc && parseLRC(row.lrc).lines.length >= 4) return row;
+    }
+    if (info.title) {
+      const row = await window.KtvDb.getLatestLyrics({ title: info.title, artist: info.artist });
+      if (row?.lrc && parseLRC(row.lrc).lines.length >= 4) return row;
+    }
+  } catch (e) { console.warn("[karaoke] 資料庫歌詞讀取失敗", e); }
+  return null;
+}
+function scheduleSaveAdjustedLyrics() {
+  clearTimeout(S._lyricsSaveTimer);
+  S._lyricsSaveTimer = setTimeout(saveAdjustedLyrics, 900); // 連按微調只存最後一次
+}
+async function saveAdjustedLyrics() {
+  const song = window.KTV_MAIN?.current?.() || S.nowPlaying;
+  const lrc = S.currentLrc || $("hkLrcText")?.value || "";
+  if (!song?.title || !parseLRC(lrc).lines.length) return;
+  const off = Math.round(S.offset * 10) / 10;
+  const baked = shiftLrcOffset(lrc, off);
+  const sig = (song.videoId || song.backingId || song.title) + "|" + off + "|" + baked.length;
+  if (sig === S._lyricsSavedSig) return;
+  const info = $("hkAutoLrcInfo");
+  try {
+    const ok = await saveLyricsToDb({ ...lyricsDbSong(song), lrc: baked });
+    if (!ok) { if (info) info.textContent = "⚠️ 資料庫未連線，調整後歌詞先存本機，連線後再微調一次即可存入資料庫。"; return; }
+    S._lyricsSavedSig = sig;
+    // 本機快取同步為資料庫版、偏移歸零，下次讀回不重複套用調整秒數
+    const key = "autoLrc3-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+    store.set(key, { lrc: baked, source: "資料庫（已調整秒數）", kind: "db-adjusted" });
+    store.set("offset-" + (song.videoId || song.backingId || song.title), 0);
+    if (info) info.textContent = `☁️ 調整後歌詞已存入資料庫：《${song.title}》偏移 ${off >= 0 ? "+" : ""}${off.toFixed(1)} 秒，下次自動引用。`;
+    toast("☁️ 調整後歌詞已存入資料庫");
+  } catch (e) {
+    console.warn("[karaoke] 調整後歌詞存入資料庫失敗", e);
+    if (info) info.textContent = "⚠️ 調整後歌詞存入資料庫失敗（網路），先存本機，稍後再微調一次重存。";
+  }
+}
+
 let autoLrcToken = 0;
 async function autoFetchLyrics(song, force = false) {
   const info = $("hkAutoLrcInfo");
   if (!song?.title) return;
-  const key = "autoLrc2-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+  const key = "autoLrc3-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
+  const token = ++autoLrcToken;
+  // 優先引用資料庫中已調整秒數的歌詞（存入時已是 Google 翻譯繁體中文）
+  const dbRow = await loadLyricsFromDb(song);
+  if (token !== autoLrcToken) return;
+  if (dbRow?.lrc) {
+    S.offset = 0; const ov = $("hkOffsetVal"); if (ov) ov.textContent = "0.0";
+    store.set("offset-" + (song.videoId || song.backingId || song.title), 0);
+    S.currentLrc = dbRow.lrc; S.currentLrcSource = "資料庫（已調整秒數）"; S._lyricsSavedSig = "";
+    const ta = $("hkLrcText"); if (ta) ta.value = dbRow.lrc;
+    applyLrc(dbRow.lrc);
+    if (info) info.textContent = `☁️ 已引用資料庫歌詞（繁體中文・秒數已調整）：${song.title}`;
+    return;
+  }
   if (!force) {
     const cached = store.get(key, null);
-    if (cached?.lrc) { applyLrc(cached.lrc); const ta = $("hkLrcText"); if (ta) ta.value = cached.lrc; if (info) info.textContent = `✅ 已自動匯入歌詞（快取・${cached.source || "公開歌詞來源"}）：${song.title}`; return; }
+    if (cached?.lrc) { S.currentLrc = cached.lrc; S.currentLrcSource = cached.source || ""; applyLrc(cached.lrc); const ta = $("hkLrcText"); if (ta) ta.value = cached.lrc; if (info) info.textContent = `✅ 已自動匯入歌詞（快取・繁體中文・${cached.source || "公開歌詞來源"}）：${song.title}`; return; }
   }
-  const token = ++autoLrcToken;
   if (info) info.textContent = `🤖 自動搜尋歌詞中（LRCLIB／AMLL／Lastwave／Lyrics.ovh）：${song.artist || ""} ${song.title}…`;
   const clean = (s) => String(s || "").replace(/\(.*?\)|（.*?）|\[.*?\]/g, "").replace(/\b(feat\.?|ft\.?)\b.*$/i, "").trim();
   // 繁簡對照（僅供比對評分，避免繁體歌名對不到簡體資料庫）
@@ -1097,11 +1266,11 @@ async function autoFetchLyrics(song, force = false) {
     const synced = candidates.filter((c) => c.x.syncedLyrics && parseLRC(c.x.syncedLyrics).lines.length >= 4)
       .sort((a, b) => b.sc - a.sc);
     if (synced.length && synced[0].sc >= 25) {
-      const best = synced[0], lrc = best.x.syncedLyrics;
+      const best = synced[0];
+      const { lrc } = await applyTranslatedLrc(best.x.syncedLyrics, best.source);
+      if (token !== autoLrcToken) return;
       store.set(key, { lrc, source: best.source, kind: "synced" });
-      const ta = $("hkLrcText"); if (ta) ta.value = lrc;
-      applyLrc(lrc);
-      if (info) info.textContent = `✅ 已自動匯入歌詞：${best.x.artistName || artist}《${best.x.trackName || title}》（${best.source}）`;
+      if (info) info.textContent = `✅ 已自動匯入歌詞並翻成繁體中文：${best.x.artistName || artist}《${best.x.trackName || title}》（${best.source}）`;
       return;
     }
     // 純文字歌詞備援：先用已查到的 plainLyrics（需歌名+歌手高分比對），再查 Lyrics.ovh
@@ -1116,12 +1285,12 @@ async function autoFetchLyrics(song, force = false) {
       } catch { /* 來源失敗就往下走備援提示 */ }
     }
     if (plain) {
-      const lrc = plainToEstimatedLrc(plain, dur, title, artist);
-      if (lrc) {
+      const est = plainToEstimatedLrc(plain, dur, title, artist);
+      if (est) {
+        const { lrc } = await applyTranslatedLrc(est, plainSource + "（估算時間軸）");
+        if (token !== autoLrcToken) return;
         store.set(key, { lrc, source: plainSource + "（估算時間軸）", kind: "plain-estimated" });
-        const ta = $("hkLrcText"); if (ta) ta.value = lrc;
-        applyLrc(lrc);
-        if (info) info.textContent = `✅ 已自動匯入歌詞：${artist}《${title}》（${plainSource}，時間軸為估算，可用下方 ± 微調對齊）`;
+        if (info) info.textContent = `✅ 已自動匯入歌詞並翻成繁體中文：${artist}《${title}》（${plainSource}，時間軸為估算，可用下方 ± 微調，調整後自動存入資料庫）`;
         return;
       }
     }
@@ -1935,18 +2104,18 @@ function bind() {
     if (S.micGain) S.micGain.gain.value = Number(e.target.value) / 100 * 0.8;
   };
   // LRC
-  $("hkApplyLrc").onclick = () => applyLrc($("hkLrcText").value);
+  $("hkApplyLrc").onclick = () => applyTranslatedLrc($("hkLrcText").value, "手動貼上");
   $("hkLrcFile").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const text = await f.text();
     $("hkLrcText").value = text;
-    applyLrc(text);
+    applyTranslatedLrc(text, "匯入 .lrc 檔");
   };
   $("hkSampleLrc").onclick = () => {
     const t0 = Math.max(0, Math.floor(getTime()));
     const fmt = (s) => `[${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}.00]`;
     $("hkLrcText").value = `[ti:範例]\n${fmt(t0)}這是第一句範例歌詞\n${fmt(t0 + 4)}逐字變色像伴唱帶一樣\n${fmt(t0 + 8)}把你的 LRC 貼上來試試`;
-    applyLrc($("hkLrcText").value);
+    applyTranslatedLrc($("hkLrcText").value, "範例");
   };
   $("hkOpenComments").onclick = () => {
     const id = S.origId || S.nowPlaying?.videoId;
@@ -1957,8 +2126,8 @@ function bind() {
     const r = parseCommentLyrics($("hkCommentText").value);
     if (r.lines.length < 3) { $("hkCommentInfo").textContent = `⚠️ 只解析到 ${r.lines.length} 行，請改貼含秒數的留言（如 0:12 歌詞）。`; return; }
     $("hkLrcText").value = r.lrc;
-    $("hkCommentInfo").textContent = `✅ 已解析 ${r.lines.length} 行，已自動套用導唱，可用同步偏移微調。`;
-    applyLrc(r.lrc);
+    $("hkCommentInfo").textContent = `✅ 已解析 ${r.lines.length} 行，Google 翻譯繁體中文後自動套用導唱，可用同步偏移微調（調整後存入資料庫）。`;
+    applyTranslatedLrc(r.lrc, "YouTube 留言解析");
   };
   $("hkExportLrc").onclick = () => {
     const text = $("hkLrcText").value.trim();
@@ -1968,12 +2137,12 @@ function bind() {
     a.download = `${S.nowPlaying?.title || "lyrics"}.lrc`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const setOffset = (v) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); const cur = window.KTV_MAIN?.current?.() || S.nowPlaying; if (cur) store.set("offset-" + (cur.videoId || cur.backingId || cur.title), S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); renderLyrics(getTime(), true); };
-  $("hkOffMinus1").onclick = () => setOffset(S.offset - 1);
-  $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1);
-  $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1);
-  $("hkOffPlus1").onclick = () => setOffset(S.offset + 1);
-  $("hkOffReset").onclick = () => setOffset(0);
+  const setOffset = (v, saveToDb = false) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); const cur = window.KTV_MAIN?.current?.() || S.nowPlaying; if (cur) store.set("offset-" + (cur.videoId || cur.backingId || cur.title), S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); renderLyrics(getTime(), true); if (saveToDb) scheduleSaveAdjustedLyrics(); };
+  $("hkOffMinus1").onclick = () => setOffset(S.offset - 1, true);
+  $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1, true);
+  $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1, true);
+  $("hkOffPlus1").onclick = () => setOffset(S.offset + 1, true);
+  $("hkOffReset").onclick = () => setOffset(0, true);
   setOffset(S.offset);
   $("hkFont").value = S.font; $("hkFontVal").textContent = S.font;
   $("hkFont").oninput = (e) => { S.font = +e.target.value; store.set("font", S.font); $("hkFontVal").textContent = S.font; renderLyrics(getTime(), true); };
@@ -2022,4 +2191,4 @@ if (typeof document !== "undefined") {
   else init();
 }
 if (typeof window !== "undefined") window.addEventListener("ktv-song-ended", () => { if (S.scoring) stopScoring(true); });
-if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, parseCommentLyrics, plainToEstimatedLrc, extractYouTubeId, detectPitch, parseMelody, gradeForScore };
+if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, parseCommentLyrics, plainToEstimatedLrc, extractYouTubeId, detectPitch, parseMelody, gradeForScore, translateTextsToZhTw, translateLrcToZhTw, shiftLrcOffset, saveLyricsToDb };

@@ -1,4 +1,4 @@
-// 好唱 KTV Supabase 串接（包廂跨裝置點歌同步/曲庫/佇列/評分）
+// 好唱 KTV Supabase 串接（包廂跨裝置點歌同步/曲庫/佇列/評分/調整秒數後歌詞）
 // 使用 publishable/anon key（公開可用，RLS 保護），不使用 service role。
 window.HAOCHANG_SUPABASE = window.HAOCHANG_SUPABASE || {
   url: "https://axgkiqfosksffqgqosur.supabase.co",
@@ -25,6 +25,18 @@ window.HAOCHANG_SUPABASE = window.HAOCHANG_SUPABASE || {
     setQueueStatus: (id,status) => req("ktv_queue?id=eq."+id,{method:"PATCH",body:JSON.stringify({status})}),
     listSongs: () => req("ktv_songs?order=created_at.desc&limit=500"),
     addSong: song => req("ktv_songs",{method:"POST",body:JSON.stringify(song)}),
+    // 調整秒數後歌詞存入資料庫：ktv_songs.lrc 存繁體中文歌詞＋調整後時間軸，
+    // anon 只有 insert/select（append-only 版本），讀取時取最新一筆。
+    saveLyrics: ({title,artist,language,youtube_id,lrc}) => req("ktv_songs",{method:"POST",
+      body:JSON.stringify({title,artist:artist||null,language:language||null,youtube_id:youtube_id||null,lrc})}),
+    getLatestLyrics: async ({youtube_id,title,artist}={}) => {
+      let q = "ktv_songs?select=id,title,artist,language,youtube_id,lrc,created_at&lrc=not.is.null&order=created_at.desc&limit=1";
+      if (youtube_id) q += "&youtube_id=eq." + encodeURIComponent(youtube_id);
+      else if (title) { q += "&title=eq." + encodeURIComponent(title); if (artist) q += "&artist=eq." + encodeURIComponent(artist); }
+      else return null;
+      const rows = await req(q);
+      return Array.isArray(rows) && rows.length ? rows[0] : null;
+    },
     addScore: s => req("ktv_scores",{method:"POST",body:JSON.stringify(s)}),
     listScores: room_code => req("ktv_scores?room_code=eq."+encodeURIComponent(room_code)+"&order=created_at.desc&limit=50"),
     // 輪詢同步（免費方案免 Realtime 設定，3 秒一次）
