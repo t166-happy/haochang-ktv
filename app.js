@@ -1,4 +1,4 @@
-import { songs, presets } from './songs.js?v=3'
+import { songs, presets } from './songs.js?v=4'
 import {
   clean,
   h,
@@ -183,8 +183,8 @@ function heart(id) {
   return state.fav.includes(id)
 }
 const verOf=(s)=>({mv:!!s.v?.[0],karaoke:!!s.v?.[1]})
-const verBadge=(s)=>{const v=verOf(s);return v.mv&&v.karaoke?'🎬🎤 雙版本':v.karaoke?'🎤 官方伴唱版':v.mv?'🎬 官方MV版・待補伴唱版':'待補版本'}
-const verLabel=(i)=>i===1?'🎤 官方伴唱版':'🎬 官方MV版'
+const verBadge=(s)=>{const v=verOf(s);const sub=(s.note||'').includes('替代伴唱版');return v.mv&&v.karaoke?(sub?'🎬🎤 雙版本・替代伴唱':'🎬🎤 雙版本'):v.karaoke?(sub?'🎤 替代伴唱版':'🎤 官方伴唱版'):v.mv?'🎬 官方MV版・待補伴唱版':'待補版本'}
+const verLabel=(i,s)=>i===1?((s?.note||'').includes('替代伴唱版')?'🎤 替代伴唱版':'🎤 官方伴唱版'):'🎬 官方MV版'
 function toggleHeart(id) {
   if (!song(id)) return say('本機檔案不會保存到歌庫')
   state.fav = heart(id) ? state.fav.filter((n) => n !== id) : [id, ...state.fav]
@@ -311,7 +311,7 @@ function renderList() {
         art = s.art || 0,
         k = queue ? s.index : s.id
       const subtitle = queue
-        ? (s.person ? s.person + ' · ' : '') + s.artist + ' · ' + verLabel(s.version ?? (s.v?.[1]?1:0))
+        ? (s.person ? s.person + ' · ' : '') + s.artist + ' · ' + verLabel(s.version ?? (s.v?.[1]?1:0),s)
         : s.artist + ' · ' + verBadge(s) + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
       return `<div class="song ${current ? 'current' : ''}" data-song="${s.id}">
    <button class="songMain" data-go="${queue ? 'playQ' : guest ? 'queue' : 'playSong'}" data-id="${k}" title="${guest ? '點歌' : '播放'} ${h(s.title)}">
@@ -347,7 +347,7 @@ function renderList() {
   let next = state.queue[0],
     s = song(next?.id)
   $('#upNext').textContent = s
-    ? (next.person ? next.person + ' · ' : '') + s.title + '  /  ' + s.artist + ' · ' + verLabel(next.version ?? (s.v?.[1]?1:0))
+    ? (next.person ? next.person + ' · ' : '') + s.title + '  /  ' + s.artist + ' · ' + verLabel(next.version ?? (s.v?.[1]?1:0),s)
     : '按歌曲旁的 ＋ 加入待唱'
   updateSongOverlay()
 }
@@ -371,7 +371,7 @@ function updateSongOverlay() {
     nextText = nxt
       ? nxt.title +
         (nxt.artist ? ' / ' + nxt.artist : '') +
-        (opts.repeat !== 'one' && q?.person ? ' · ' + q.person : '') + (opts.repeat !== 'one' && q ? ' · ' + verLabel(q.version ?? (nxt.v?.[1]?1:0)) : '')
+        (opts.repeat !== 'one' && q?.person ? ' · ' + q.person : '') + (opts.repeat !== 'one' && q ? ' · ' + verLabel(q.version ?? (nxt.v?.[1]?1:0),nxt) : '')
       : '',
     nextLabel = ending ? `⏭ 下一首（${Math.max(0, Math.ceil(remain))} 秒）` : '⏭ 下一首',
     sig = [nowText, ending ? nextText : '', nextLabel].join('|')
@@ -840,7 +840,7 @@ function enqueue(id, first = false, person = qname, version) {
       ? [data, ...state.queue.filter((x) => x.id !== id || x.person !== data.person || (x.version??1)!==data.version)]
       : [...state.queue, data],
   )
-  say('已' + (first ? '插播至下一首' : '加入待唱') + ' · ' + song(id).title + ' · ' + verLabel(data.version))
+  say('已' + (first ? '插播至下一首' : '加入待唱') + ' · ' + song(id).title + ' · ' + verLabel(data.version,sg))
 }
 function playQ(i = 0) {
   const q = state.queue[i]
