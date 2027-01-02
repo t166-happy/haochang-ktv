@@ -494,7 +494,24 @@ let player = null,
   apiPromise,
   ytWait,
   seenID = '',
-  wantPlay = false
+  wantPlay = false,
+  playerState = -1,
+  stallRetries = 0,
+  stallLastT = -1,
+  stallLastMove = 0
+// 網速慢或省流量時主動降畫質，避免 YouTube 一直轉圈緩衝
+function suggestedQuality() {
+  const c = navigator.connection
+  if (!c) return undefined
+  if (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')) return 'small'
+  if (c.effectiveType === '3g') return 'medium'
+  return undefined
+}
+function resetStall() {
+  stallRetries = 0
+  stallLastT = -1
+  stallLastMove = Date.now()
+}
 const local = $('#local')
 function getAPI() {
   if (window.YT?.Player) return Promise.resolve()
@@ -535,6 +552,7 @@ function clearProblem() {
   clearTimeout(ytWait)
 }
 function played() {
+  resetStall()
   clearProblem()
   playing = true
   wantPlay = true
@@ -595,6 +613,8 @@ function stopYT() {
   $('#mount').replaceChildren()
   player = null
   ready = false
+  playerState = -1
+  resetStall()
 }
 function showSubFile() {
   subTag = sid()
@@ -629,6 +649,7 @@ async function load(start = 0, auto = true, manual = false) {
   started = true
   playing = false
   wantPlay = auto
+  resetStall()
   lastPlay = start
   if (subTag !== sid()) showSubFile()
   repaint()
@@ -665,7 +686,14 @@ async function load(start = 0, auto = true, manual = false) {
   let id = videoID()
   if (!id) return warn('沒有這個版本，請重新挑選。')
   try {
-    const params = { videoId: id, startSeconds: Math.max(0, start) }
+    const quality = suggestedQuality()
+    const params = { videoId: id, startSeconds: Math.max(0, start), ...(quality ? { suggestedQuality: quality } : {}) }
+    // 同一支影片已在緩衝/播放且位置相近時不要重載，重載只會讓轉圈重來
+    if (ready && auto && player.getVideoData?.()?.video_id === id && Math.abs(pos() - start) < 2) {
+      wantPlay = true
+      player.playVideo()
+      return
+    }
     if (ready) {
       if (auto) player.loadVideoById(params)
       else player.cueVideoById(params)
@@ -703,7 +731,9 @@ async function load(start = 0, auto = true, manual = false) {
           ready = true
           clearProblem()
           setVol()
-          if (start > 0) player.seekTo(start, true)
+          // playerVars.start 已指定起點，再 seekTo 會丟棄已緩衝內容造成轉圈，故不重複 seek
+          const q = suggestedQuality()
+          if (q) try { player.setPlaybackQuality(q) } catch {}
           if (wantPlay) player.playVideo()
           else if (start > 0) player.pauseVideo()
           if (wantPlay)
@@ -715,7 +745,14 @@ async function load(start = 0, auto = true, manual = false) {
           if (instance !== player || now.local || !ready) return
           const actual = player.getVideoData?.()?.video_id
           if (actual && actual !== videoID()) return
+          playerState = e.data
           if (e.data === 1) played()
+          if (e.data === 3) {
+            // 緩衝中：保留 wantPlay，由看門狗逾時救援，不要當成暫停
+            playing = false
+            if (!stallLastMove) stallLastMove = Date.now()
+            updatePlayer()
+          }
           if (e.data === 2 || e.data === 5) {
             playing = false
             updatePlayer()
@@ -764,6 +801,10 @@ function playPause() {
   } else if (!ready) {
     wantPlay = true
     say('正在連接 YouTube…')
+  } else if (playerState === 3) {
+    wantPlay = true
+    player.playVideo()
+    say('緩衝中，請稍候…')
   } else if (playing) player.pauseVideo()
   else player.playVideo()
 }
@@ -1361,6 +1402,29 @@ let lastSaved = 0
 setInterval(() => {
   if (!started || isGuest() || curError) return
   const t = pos()
+  // 緩衝看門狗：想播放但進度 8 秒沒前進（轉圈）時自動救援
+  if (!now.local && ready && wantPlay && !document.hidden) {
+    if (Math.abs(t - stallLastT) > 0.05) {
+      stallLastT = t
+      stallLastMove = Date.now()
+    } else if (stallLastMove && Date.now() - stallLastMove > 8000 && (playerState === 3 || playing)) {
+      stallRetries++
+      stallLastMove = Date.now()
+      try {
+        if (stallRetries === 1) {
+          player.setPlaybackQuality?.('medium')
+          player.playVideo()
+          say('緩衝較久，已降低畫質繼續播放…')
+        } else if (stallRetries === 2) {
+          player.loadVideoById({ videoId: videoID(), startSeconds: Math.max(0, t), suggestedQuality: 'small' })
+          say('重新連接 YouTube 播放…')
+        } else {
+          wantPlay = false
+          warn('YouTube 一直緩衝播不了。請檢查網路（換 Wi-Fi／行動網路），或按重試、換版本、下一首。')
+        }
+      } catch {}
+    }
+  }
   updateSongOverlay()
   if (playing && t > 0) lastPlay = t
   if ($('#syncTime')) $('#syncTime').textContent = time(t)
@@ -1407,6 +1471,9 @@ $('#brand').onclick = (e) => {
   window.scrollTo(0, 0)
 }
 window.addEventListener('resize', scrollCheck)
+window.addEventListener('online', () => {
+  if (wantPlay && ready && !now.local && playerState === 3) try { player.playVideo() } catch {}
+})
 window.addEventListener('pagehide', () => {
   music.panic(true)
   room.shutdown()

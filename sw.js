@@ -1,5 +1,5 @@
-// 好唱 KTV PWA service worker v35：網路優先，永遠拿最新版，避免 iPhone PWA 舊快取重疊畫面
-const VERSION = "haochang-ktv-v35";
+// 好唱 KTV PWA service worker v36：網路優先，永遠拿最新版，避免 iPhone PWA 舊快取重疊畫面
+const VERSION = "haochang-ktv-v36";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
