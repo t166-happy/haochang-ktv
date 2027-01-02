@@ -1,4 +1,4 @@
-import { songs, presets } from './data.js?v=3'
+import { songs, presets } from './songs.js?v=1'
 import {
   clean,
   h,

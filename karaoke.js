@@ -3,7 +3,7 @@
 // ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
 // 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
 // 說明與限制見 KARAOKE.md。
-import { extraSongs, collections, categoryOrder } from "./library.js";
+import { KTV_SONGS, categoryOrder } from "./songs.js?v=1";
 
 /* ================= 純函式（可單元測試） ================= */
 
@@ -590,23 +590,14 @@ function switchVersion(v) {
 
 /* ================= 曲庫 ================= */
 async function buildLibrary() {
-  let base = [];
-  try {
-    const mod = await import("./data.js");
-    base = (mod.songs || []).map((s) => ({
-      id: "d" + s.id, title: s.title, artist: s.artist, category: s.category,
-      videoId: (s.v || [])[0] || null, backingId: (s.v || [])[1] || null,
-      note: s.note || "",
-    })).filter((s) => s.videoId);
-  } catch (e) { console.warn("[karaoke] data.js 載入失敗，只用擴充曲庫", e); }
   const mine = store.get("mySongs", []);
   const seen = new Set();
-  S.library = [...extraSongs, ...collections, ...base, ...mine].filter((s) => {
-    const k = s.title + "|" + s.artist;
-    if (seen.has(k)) return false;
-    seen.add(k); return true;
+  S.library = [...KTV_SONGS, ...mine].filter((s) => {
+    const key = s.title + "|" + s.artist;
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
   });
-  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（原曲庫 ${base.length}＋擴充 ${extraSongs.length}＋精選歌單 ${collections.length}＋我的新增 ${mine.length}）`;
+  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（統一曲庫 ${KTV_SONGS.length}：原327＋官方MV13＋精選歌單7，已去重；我的新增 ${mine.length}）`;
   renderCats(); renderSongs();
 }
 function categories() {
