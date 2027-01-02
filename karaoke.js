@@ -397,10 +397,12 @@ const HTML = `
       <textarea id="hkCommentText" placeholder="貼上留言歌詞，例：&#10;0:12 第一句歌詞&#10;【0:16】第二句歌詞&#10;0:20 - 第三句歌詞"></textarea>
       <p class="hk-note" id="hkCommentInfo"></p>
     </div>
-    <label>同步偏移 <span id="hkOffsetVal">0.0</span> 秒（正值＝歌詞延後）</label>
+    <label>歌詞對齊微調 <span id="hkOffsetVal">0.0</span> 秒（歌詞太早按＋延後、太晚按−提前；每首歌分別保存）</label>
     <div class="hk-row">
+      <button class="hk-btn" id="hkOffMinus1" type="button">−1s</button>
       <button class="hk-btn" id="hkOffMinus" type="button">−0.1s</button>
       <button class="hk-btn" id="hkOffPlus" type="button">＋0.1s</button>
+      <button class="hk-btn" id="hkOffPlus1" type="button">＋1s</button>
       <button class="hk-btn" id="hkOffReset" type="button">歸零</button>
     </div>
     <label>字體大小 <span id="hkFontVal">34</span>px</label>
@@ -1038,7 +1040,7 @@ function loop(ts) {
     S._mainId = curMain.id; S._mainVer = curMain.version;
     S.nowPlaying = curMain; S.origId = curMain.videoId; S.backId = curMain.backingId; S.version = curMain.version;
     $("hkVerOrig")?.classList.toggle("active", S.version==="orig"); $("hkVerBack")?.classList.toggle("active", S.version==="back");
-    if (changedSong) { autoFetchLyrics(curMain); renderQueue(); }
+    if (changedSong) { S.offset = store.get("offset-" + (curMain.videoId || curMain.backingId || curMain.title), 0); const ov=$("hkOffsetVal"); if (ov) ov.textContent = Number(S.offset).toFixed(1); autoFetchLyrics(curMain); renderQueue(); }
   }
   const t = getTime();
   updateSongOverlay();
@@ -1232,9 +1234,11 @@ function bind() {
     a.download = `${S.nowPlaying?.title || "lyrics"}.lrc`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  const setOffset = (v) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); };
+  const setOffset = (v) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); const cur = window.KTV_MAIN?.current?.() || S.nowPlaying; if (cur) store.set("offset-" + (cur.videoId || cur.backingId || cur.title), S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); renderLyrics(getTime(), true); };
+  $("hkOffMinus1").onclick = () => setOffset(S.offset - 1);
   $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1);
   $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1);
+  $("hkOffPlus1").onclick = () => setOffset(S.offset + 1);
   $("hkOffReset").onclick = () => setOffset(0);
   setOffset(S.offset);
   $("hkFont").value = S.font; $("hkFontVal").textContent = S.font;
