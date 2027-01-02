@@ -80,6 +80,9 @@ export const extraSongs = [
 
   // YouTube Music 個人歌單匯入（去重複；酒夢歌單6首只留1首原唱版）
   { id: "x801", title: "酒夢", artist: "郭惠芬", category: "台語金曲", lang: "台語", videoId: "Zfpyda3bU9Q", note: "YouTube Music 歌單「酒夢」匯入・原唱版（別人上傳）" },
+  // YouTube Music 私人歌單 PDF 解析匯入（去重複，YouTube API 查證官方/Topic；搜尋配額耗盡，其餘待補不編造）
+  { id: "x802", title: "少年吔，安啦！", artist: "伍佰 & China Blue", category: "國語經典", lang: "國語", videoId: "ytRG-4doKIM", note: "YouTube Music 歌單「伍佰」匯入・滾石 Topic 官方音源" },
+  { id: "x803", title: "Wonderwall", artist: "Oasis", category: "英語熱門", lang: "英語", videoId: "6hzrDeceEKc", note: "YouTube Music 歌單「BritishRock」匯入・Oasis 官方頻道 Official Video" },
 ];
 
 // 精選歌單（YouTube 播放清單，官方嵌入播放；清單內容由原作者維護，可能變動）
