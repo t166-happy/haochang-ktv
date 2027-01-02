@@ -1,4 +1,4 @@
-import { songs, presets } from './songs.js?v=1'
+import { songs, presets } from './songs.js?v=2'
 import {
   clean,
   h,
@@ -118,6 +118,7 @@ let now = song(requestId) || (freshOnly && song(firstNew?.id)) || song(recent?.i
   playing = false,
   tab = 'all',
   cat = '全部',
+  verFilter = 'all',
   muted = false,
   undo = null,
   historyStack = [],
@@ -181,6 +182,9 @@ function slide(label, name, val, min, max, step = 1, unit = '') {
 function heart(id) {
   return state.fav.includes(id)
 }
+const verOf=(s)=>({mv:!!s.v?.[0],karaoke:!!s.v?.[1]})
+const verBadge=(s)=>{const v=verOf(s);return v.mv&&v.karaoke?'🎬🎤 雙版本':v.karaoke?'🎤 官方伴唱版':v.mv?'🎬 官方MV版・待補伴唱版':'待補版本'}
+const verLabel=(i)=>i===1?'🎤 官方伴唱版':'🎬 官方MV版'
 function toggleHeart(id) {
   if (!song(id)) return say('本機檔案不會保存到歌庫')
   state.fav = heart(id) ? state.fav.filter((n) => n !== id) : [id, ...state.fav]
@@ -230,10 +234,14 @@ function getList() {
         ...song(q.id),
         ...(isGuest() && q.title ? { id: 'r' + i, title: q.title, artist: '包廂待唱', art: i % 16 } : {}),
         person: q.person,
+        version: q.version,
         index: i,
       }))
       .filter((s) => s.id)
   if (tab === 'all' && freshOnly) source = source.filter((s) => builtIn.get(s.id)?.fresh)
+  if (verFilter==='dual') source=source.filter(t=>t.v?.[0]&&t.v?.[1])
+  else if (verFilter==='mv') source=source.filter(t=>t.v?.[0])
+  else if (verFilter==='karaoke') source=source.filter(t=>t.v?.[1])
   if (cat === '自選') source = source.filter((t) => t.id.startsWith('u'))
   else if (cat !== '全部') source = source.filter((t) => t.category === cat)
   if (value) {
@@ -270,7 +278,7 @@ function renderList() {
   })
   $('#chips').innerHTML = [...categories, ...(state.extra.length ? ['自選'] : [])]
     .map((n) => btn('cat', n, '', n === cat ? 'active' : '', '', n))
-    .join('')
+    .join('') + [['all','全部版本'],['dual','🎬🎤 雙版本'],['mv','🎬 官方MV版'],['karaoke','🎤 官方伴唱版']].map(([v,n])=>btn('verFilter',n,'',v===verFilter?'active':'','',v)).join('')
   $('#summary').textContent =
     (queue ? '待唱 ' : tab === 'favs' ? '已收藏 ' : tab === 'recent' ? '最近唱過 ' : q ? '找到 ' : '共 ') +
     arr.length +
@@ -303,8 +311,8 @@ function renderList() {
         art = s.art || 0,
         k = queue ? s.index : s.id
       const subtitle = queue
-        ? (s.person ? s.person + ' · ' : '') + s.artist
-        : s.artist + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
+        ? (s.person ? s.person + ' · ' : '') + s.artist + ' · ' + verLabel(s.version ?? (s.v?.[1]?1:0))
+        : s.artist + ' · ' + verBadge(s) + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
       return `<div class="song ${current ? 'current' : ''}" data-song="${s.id}">
    <button class="songMain" data-go="${queue ? 'playQ' : guest ? 'queue' : 'playSong'}" data-id="${k}" title="${guest ? '點歌' : '播放'} ${h(s.title)}">
    <span class="art" style="--x:${0.25 + (art % 4) * 33.16}%;--y:${0.25 + Math.floor(art / 4) * 33.16}%">${current ? beat : ''}</span>
@@ -339,7 +347,7 @@ function renderList() {
   let next = state.queue[0],
     s = song(next?.id)
   $('#upNext').textContent = s
-    ? (next.person ? next.person + ' · ' : '') + s.title + '  /  ' + s.artist
+    ? (next.person ? next.person + ' · ' : '') + s.title + '  /  ' + s.artist + ' · ' + verLabel(next.version ?? (s.v?.[1]?1:0))
     : '按歌曲旁的 ＋ 加入待唱'
   updateSongOverlay()
 }
@@ -363,7 +371,7 @@ function updateSongOverlay() {
     nextText = nxt
       ? nxt.title +
         (nxt.artist ? ' / ' + nxt.artist : '') +
-        (opts.repeat !== 'one' && q?.person ? ' · ' + q.person : '')
+        (opts.repeat !== 'one' && q?.person ? ' · ' + q.person : '') + (opts.repeat !== 'one' && q ? ' · ' + verLabel(q.version ?? (nxt.v?.[1]?1:0)) : '')
       : '',
     nextLabel = ending ? `⏭ 下一首（${Math.max(0, Math.ceil(remain))} 秒）` : '⏭ 下一首',
     sig = [nowText, ending ? nextText : '', nextLabel].join('|')
@@ -799,15 +807,15 @@ function switchTo(to, ask = true, fromLead = false) {
     p = pos(),
     samePair = from <= 1 && to <= 1,
     ok = m.marks.some((x) => x[0] != null && x[1] != null)
-  const next = samePair && (ok || opts.approx) ? align(p, m.marks, from, to, (to === 1 ? 1 : -1) * m.diff) : 0
+  const next = samePair ? align(p, m.marks, from, to, (to === 1 ? 1 : -1) * m.diff) : 0
   idx = to
   ab = [null, null]
   if (!started) {
     updatePlayer()
     return load(0)
   }
-  if (!samePair || (!opts.approx && !ok)) say('此版本尚未校準，從頭開始。')
-  else if (!ok) say('先從相同秒數試唱，若不同步可到「版本與調性」校正。', 3600)
+  if (!samePair) say('備選版本從頭開始。')
+  else say(ok ? '已依校正標記自動對齊進度，可隨時切換主唱／伴唱。' : '已自動對齊相同秒數，可隨時切換主唱／伴唱；不同步可到「版本與調性」校正。', 3200)
   load(next, playing || curError || p < 0.1)
 }
 
@@ -818,21 +826,21 @@ function changeQ(a, backup = false) {
   renderList()
   room.broadcast()
 }
-function enqueue(id, first = false, person = qname) {
+function enqueue(id, first = false, person = qname, version) {
   if (!song(id)) return
   if (isGuest()) {
     room.send('queue', id)
     return
   }
-  let data = { id, person: String(person || '').slice(0, 16) }
-  if (!first && state.queue.some((q) => q.id === id && q.person === data.person)) return say('已在待唱清單中')
+  const sg=song(id); let data = { id, person: String(person || '').slice(0, 16), version: version ?? (sg.v?.[1]?1:0) }
+  if (!first && state.queue.some((q) => q.id === id && q.person === data.person && (q.version??1)===data.version)) return say('已在待唱清單中')
   if (state.queue.length >= 200) return say('待唱已達 200 首')
   changeQ(
     first
-      ? [data, ...state.queue.filter((x) => x.id !== id || x.person !== data.person)]
+      ? [data, ...state.queue.filter((x) => x.id !== id || x.person !== data.person || (x.version??1)!==data.version)]
       : [...state.queue, data],
   )
-  say('已' + (first ? '插播至下一首' : '加入待唱') + ' · ' + song(id).title)
+  say('已' + (first ? '插播至下一首' : '加入待唱') + ' · ' + song(id).title + ' · ' + verLabel(data.version))
 }
 function playQ(i = 0) {
   const q = state.queue[i]
@@ -840,9 +848,9 @@ function playQ(i = 0) {
   const a = state.queue.slice()
   a.splice(i, 1)
   if (opts.repeat === 'queue' && !now.local && started && now.id !== q.id)
-    a.push({ id: now.id, person: currentName })
+    a.push({ id: now.id, person: currentName, version: idx })
   changeQ(a)
-  choose(song(q.id), undefined, q.person)
+  choose(song(q.id), q.version, q.person)
 }
 function next(automatic = false) {
   if (state.queue.length) return playQ()
@@ -955,7 +963,7 @@ function pairDialog(k) {
   show(
     'pair',
     '補上' + (k ? '伴唱' : '原唱') + '版本',
-    `<p>這首只有一個版本。貼上另一支影片就能切換，已儲存的配對只留在此裝置。</p>${link(searchURL(now.artist + ' ' + now.title + (k ? ' KTV 伴奏 無人聲' : ' 原唱 MV')), '在 YouTube 尋找' + (k ? '伴唱' : '原唱'))}${btn('editPair', '加入連結', 'Link2', 'solid')}`,
+    `<p>這首只有一個版本。貼上另一支影片就能切換，已儲存的配對只留在此裝置。</p>${link(searchURL(now.artist + ' ' + now.title + (k ? ' 官方伴唱 KTV 無人聲' : ' 官方MV')), '在 YouTube 尋找' + (k ? '伴唱' : '原唱'))}${btn('editPair', '加入連結', 'Link2', 'solid')}`,
   )
 }
 let editor = null
@@ -1802,6 +1810,8 @@ function act(a, id = '', target) {
       renderList()
       $('[data-go="fresh"]').focus({ preventScroll: true })
       break
+    case 'verFilter':
+      verFilter = id; $('#list').scrollTop=0; renderList(); break
     case 'cat':
       if (id === '自選' || id === '全部') setFresh(false)
       cat = id
@@ -1838,9 +1848,11 @@ function act(a, id = '', target) {
         show(
           'more',
           s.title,
-          `<p>${h(s.artist)}　${h(s.id)}　${h(s.note)}</p><div class="group">${s.v[0] ? btn('singA', '唱原唱', 'MicVocal', '', '', id) : ''}${s.v[1] ? btn('singB', '唱伴唱', 'AudioLines', '', '', id) : ''}${btn('first', '插播', 'ArrowUpToLine', '', '', id)}</div><label>演唱者<input id="oneName" maxlength="16" value="${h(qname)}" placeholder="暱稱（可略過）"></label>${btn('named', '加入待唱', 'ListPlus', 'solid', '', id)}${btn('edit', '版本、調性與連結', 'Pencil', '', '', id)}`,
+          `<p>${h(s.artist)}　${h(s.id)}　${h(s.note)}</p><div class="group">${s.v[0] ? btn('singA', '🎬 官方MV版', 'MicVocal', '', '', id) : ''}${s.v[1] ? btn('singB', '🎤 官方伴唱版', 'AudioLines', '', '', id) : ''}${s.v[0] ? btn('queueMV', '點歌・MV版', 'ListPlus', '', '', id) : ''}${s.v[1] ? btn('queueBack', '點歌・伴唱版', 'ListPlus', '', '', id) : ''}${btn('first', '插播', 'ArrowUpToLine', '', '', id)}</div><label>演唱者<input id="oneName" maxlength="16" value="${h(qname)}" placeholder="暱稱（可略過）"></label>${btn('named', '加入待唱', 'ListPlus', 'solid', '', id)}${btn('edit', '版本、調性與連結', 'Pencil', '', '', id)}`,
         )
       break
+    case 'queueMV': enqueue(id,false,qname,0); close(); break
+    case 'queueBack': enqueue(id,false,qname,1); close(); break
     case 'named':
       enqueue(id, false, $('#oneName').value.trim())
       close()

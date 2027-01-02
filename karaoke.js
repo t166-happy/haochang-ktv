@@ -3,7 +3,7 @@
 // ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
 // 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
 // 說明與限制見 KARAOKE.md。
-import { KTV_SONGS, categoryOrder } from "./songs.js?v=1";
+import { KTV_SONGS, categoryOrder } from "./songs.js?v=2";
 
 /* ================= 純函式（可單元測試） ================= */
 
@@ -345,14 +345,14 @@ const HTML = `
   <div class="hk-panel">
     <h3>▶️ MV 單影片</h3>
     <div id="hkYtStatus" style="border:1px solid #2b2b44;border-radius:10px;padding:10px;margin-bottom:10px"></div>
-    <label>YouTube 連結（原唱 MV）</label>
+    <label>YouTube 連結（官方 MV 版）</label>
     <div class="hk-row"><input type="text" id="hkYtUrl" placeholder="貼上 YouTube 連結" style="flex:1">
     <button class="hk-btn primary" id="hkLoadYt" type="button">載入</button></div>
-    <label>伴唱版連結（可選，切換時保留進度）</label>
+    <label>官方伴唱版連結（可選，切換自動對齊進度）</label>
     <input type="text" id="hkBackUrl" placeholder="伴唱／KTV 版 YouTube 連結">
     <div class="hk-row" style="margin-top:8px">
-      <button class="hk-btn active" id="hkVerOrig" type="button">原唱</button>
-      <button class="hk-btn" id="hkVerBack" type="button">伴唱</button>
+      <button class="hk-btn active" id="hkVerOrig" type="button">🎬 官方MV版</button>
+      <button class="hk-btn" id="hkVerBack" type="button">🎤 官方伴唱版</button>
       <button class="hk-btn" id="hkPlayPause" type="button">⏯ 播放/暫停</button>
       <button class="hk-btn" id="hkBack10" type="button">⏪ 10秒</button>
       <button class="hk-btn" id="hkFwd10" type="button">10秒 ⏩</button>
@@ -450,7 +450,7 @@ const HTML = `
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
     <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
-    <div class="hk-row" id="hkCats" style="margin-top:8px"></div>
+    <div class="hk-row" id="hkCats" style="margin-top:8px"></div><div class="hk-row" id="hkVerCats" style="margin-top:6px"></div>
     <div class="hk-list" id="hkSongs"></div>
     <details style="margin-top:10px"><summary class="hk-note">＋ 新增歌曲到曲庫（存本機）／匯入匯出</summary>
       <label>歌名</label><input type="text" id="hkNewTitle">
@@ -496,12 +496,14 @@ const S = {
   pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
   bpm: store.get("bpm", 90), beatOffset: 0, lastBeat: -1, taps: [],
   melody: parseMelody("C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4"),
-  library: [], category: "全部", queue: store.get("queue", []),
+  library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
   scoring: null, role: "host", roomCode: null, channel: null,
 };
 function toast(msg) { const el = $("hkCents"); if (el) el.textContent = msg; console.info("[karaoke]", msg); }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
+const hkVerBadge=(s)=>s.videoId&&s.backingId?"🎬🎤 雙版本":s.backingId?"🎤 官方伴唱版":s.videoId||s.playlistId?"🎬 官方MV版・待補伴唱版":"待補版本";
+const hkVerLabel=(v)=>v==="back"?"🎤 官方伴唱版":"🎬 官方MV版";
 function getTime() {
   if (S.source === "local") return $("hkAudio")?.currentTime || 0;
   try { return S.player?.getCurrentTime?.() || 0; } catch { return 0; }
@@ -522,8 +524,8 @@ function updateSongOverlay() {
   const total = getDuration(), remain = total > 0 ? total - getTime() : Infinity;
   const nxt = S.queue[0] || null;
   const ending = !!nxt && total > 20 && remain <= 15 && remain >= -1;
-  const nowText = cur.title + (cur.artist ? " / " + cur.artist : "");
-  const nextText = nxt ? nxt.title + (nxt.artist ? " / " + nxt.artist : "") : "";
+  const nowText = cur.title + (cur.artist ? " / " + cur.artist : "") + " · " + hkVerLabel(S.version);
+  const nextText = nxt ? nxt.title + (nxt.artist ? " / " + nxt.artist : "") + " · " + hkVerLabel(nxt.version || (nxt.backingId?"back":"orig")) : "";
   const nextLabel = ending ? `⏭ 下一首（${Math.max(0, Math.ceil(remain))} 秒）` : "⏭ 下一首";
   const sig = [nowText, ending ? nextText : "", nextLabel].join("|");
   if (el.dataset.sig === sig) return;
@@ -597,14 +599,15 @@ function loadSong(song, { autoplay = true } = {}) {
   S.nowPlaying = song;
   S.origId = song.videoId || null;
   S.backId = song.backingId || null;
-  S.version = "orig";
-  $("hkVerOrig").classList.add("active"); $("hkVerBack").classList.remove("active");
+  S.version = song.version === "back" && S.backId ? "back" : song.version === "orig" ? "orig" : (S.backId ? "back" : "orig");
+  $("hkVerOrig").classList.toggle("active", S.version==="orig"); $("hkVerBack").classList.toggle("active", S.version==="back");
   if (song.playlistId) playPlaylist(song.playlistId);
+  else if (S.version==="back" && S.backId) playVideo(S.backId);
   else if (song.videoId) playVideo(song.videoId);
   broadcast({ type: "now-playing", song: publicSong(song) });
   renderQueue();
 }
-function publicSong(s) { return s ? { id: s.id, title: s.title, artist: s.artist, category: s.category, videoId: s.videoId, backingId: s.backingId, playlistId: s.playlistId } : null; }
+function publicSong(s) { return s ? { id: s.id, title: s.title, artist: s.artist, category: s.category, videoId: s.videoId, backingId: s.backingId, playlistId: s.playlistId, version: s.version || (s.backingId ? "back" : "orig"), versions: s.versions || { mv: s.videoId||s.playlistId||null, karaoke: s.backingId||null } } : null; }
 function onSongEnded() {
   if (S.scoring) stopScoring(true);
   const next = S.queue.shift();
@@ -619,7 +622,7 @@ function switchVersion(v) {
   S.version = v;
   $("hkVerOrig").classList.toggle("active", v === "orig");
   $("hkVerBack").classList.toggle("active", v === "back");
-  playVideo(id, t).then(() => { if (!was) setTimeout(() => { try { S.player?.pauseVideo?.(); } catch {} }, 600); });
+  playVideo(id, t).then(() => { toast(`已自動對齊進度切換至${hkVerLabel(v)}，可隨時切換主唱／伴唱。`); if (!was) setTimeout(() => { try { S.player?.pauseVideo?.(); } catch {} }, 600); });
 }
 
 /* ================= 曲庫 ================= */
@@ -643,23 +646,25 @@ function renderCats() {
   $("hkCats").innerHTML = categories().map((c) =>
     `<button type="button" class="hk-chip ${c === S.category ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");
   $("hkCats").querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { S.category = b.dataset.cat; renderCats(); renderSongs(); });
+  const vc=$("hkVerCats"); if(vc){vc.innerHTML=[["all","全部版本"],["dual","🎬🎤 雙版本"],["mv","🎬 官方MV版"],["karaoke","🎤 官方伴唱版"]].map(([v,n])=>`<button type="button" class="hk-chip ${v===S.verFilter?"active":""}" data-ver="${v}">${n}</button>`).join("");vc.querySelectorAll("[data-ver]").forEach(b=>b.onclick=()=>{S.verFilter=b.dataset.ver;renderCats();renderSongs();});}
 }
 function filteredSongs() {
   const q = $("hkSearch").value.trim().toLowerCase();
   return S.library.filter((s) =>
+    (S.verFilter==="all" || (S.verFilter==="dual" ? s.videoId&&s.backingId : S.verFilter==="mv" ? s.videoId||s.playlistId : s.backingId)) &&
     (S.category === "全部" || s.category === S.category) &&
     (!q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || (s.category || "").includes(q)));
 }
 function renderSongs() {
   const list = filteredSongs().slice(0, 200);
   $("hkSongs").innerHTML = list.length ? list.map((s) => `
-    <div class="hk-song"><div class="t"><b>${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category)}${s.note ? "・" + esc(s.note) : ""}</small></div>
-    <button type="button" class="hk-btn" data-queue="${esc(s.id)}">＋點歌</button>
+    <div class="hk-song"><div class="t"><b>${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category)}・${hkVerBadge(s)}${s.note ? "・" + esc(s.note) : ""}</small></div>
+    ${s.videoId?`<button type="button" class="hk-btn" data-queue="${esc(s.id)}" data-ver="orig">＋點歌MV版</button>`:""}${s.backingId?`<button type="button" class="hk-btn" data-queue="${esc(s.id)}" data-ver="back">＋點歌伴唱版</button>`:""}
     <button type="button" class="hk-btn primary" data-play="${esc(s.id)}">▶ 播放</button></div>`).join("")
     : `<p class="hk-note">找不到符合的歌曲，換個關鍵字，或在下方新增歌曲。</p>`;
   const byId = (id) => S.library.find((s) => s.id === id);
   $("hkSongs").querySelectorAll("[data-play]").forEach((b) => b.onclick = () => requestPlay(byId(b.dataset.play)));
-  $("hkSongs").querySelectorAll("[data-queue]").forEach((b) => b.onclick = () => requestQueue(byId(b.dataset.queue)));
+  $("hkSongs").querySelectorAll("[data-queue]").forEach((b) => b.onclick = () => requestQueue({...byId(b.dataset.queue), version:b.dataset.ver}));
 }
 function saveQueue() { store.set("queue", S.queue); renderQueue(); broadcast({ type: "queue", queue: S.queue.map(publicSong), now: publicSong(S.nowPlaying) }); }
 function renderQueue() {
@@ -668,7 +673,7 @@ function renderQueue() {
   const badge = $("hkQueueBadge"); if (badge) badge.textContent = S.queue.length ? `（待唱 ${S.queue.length}）` : "";
   $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
   el.innerHTML = S.queue.length ? S.queue.map((s, i) => `
-    <div class="hk-song"><div class="t"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category || "")}</small></div>
+    <div class="hk-song"><div class="t"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category || "")}・${hkVerLabel(s.version || (s.backingId?"back":"orig"))}</small></div>
     <button type="button" class="hk-btn" data-up="${i}">↑</button>
     <button type="button" class="hk-btn" data-del="${i}">✕</button></div>`).join("")
     : `<p class="hk-note">佇列是空的，從曲庫點歌加入。</p>`;
