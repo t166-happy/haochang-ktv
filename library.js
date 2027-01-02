@@ -83,6 +83,13 @@ export const extraSongs = [
   // YouTube Music 私人歌單 PDF 解析匯入（去重複，YouTube API 查證官方/Topic；搜尋配額耗盡，其餘待補不編造）
   { id: "x802", title: "少年吔，安啦！", artist: "伍佰 & China Blue", category: "國語經典", lang: "國語", videoId: "ytRG-4doKIM", note: "YouTube Music 歌單「伍佰」匯入・滾石 Topic 官方音源" },
   { id: "x803", title: "Wonderwall", artist: "Oasis", category: "英語熱門", lang: "英語", videoId: "6hzrDeceEKc", note: "YouTube Music 歌單「BritishRock」匯入・Oasis 官方頻道 Official Video" },
+  // 周杰倫中國風（官方 MV 查證 2027-01-03；青花瓷/千里之外/髮如雪已在 data.js，不重複）
+  { id: "x901", title: "菊花台", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "PdjbRvvJAzg", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
+  { id: "x902", title: "東風破", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "qct0JLjaHDc", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
+  { id: "x903", title: "蘭亭序", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "s5Xl5MXboas", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
+  { id: "x904", title: "煙花易冷", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "COMHDRqAvYE", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
+  { id: "x905", title: "紅塵客棧", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "L6joGUdc6y4", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
+  { id: "x906", title: "天涯過客", artist: "周杰倫", category: "國語經典", lang: "國語", videoId: "-gJzlOJ0Zoo", note: "中國風・周杰倫官方 MV・待補官方伴唱版" },
 ];
 
 // 精選歌單（YouTube 播放清單，官方嵌入播放；清單內容由原作者維護，可能變動）

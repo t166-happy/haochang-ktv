@@ -1,4 +1,4 @@
-import { songs, presets } from './songs.js?v=5'
+import { songs, presets } from './songs.js?v=6'
 import {
   clean,
   h,
@@ -13,7 +13,7 @@ import {
   saveKey,
 } from './core.js'
 import { studio } from './sound.js?v=5'
-import { lobby } from './room.js?v=4'
+import { lobby } from './room.js?v=5'
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)]
 const icon = (n) => `<svg class="i" aria-hidden="true"><use href="assets/icons.svg#${n}"></use></svg>`
