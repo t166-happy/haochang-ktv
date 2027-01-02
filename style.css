@@ -2322,3 +2322,8 @@ html,body{overflow-y:auto;touch-action:pan-y}
  .results{height:min(52dvh,420px)!important;max-height:52dvh!important;min-height:180px;overflow-y:auto!important;overflow-x:hidden!important;flex:none!important}
  .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
 }
+
+/* 依歌手分組標題：歌手姓名在歌曲上方，直屏橫屏皆不溢出 */
+.artistHead{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;margin:10px 0 2px;background:rgba(30,27,48,.96);border:1px solid rgba(255,255,255,.08);border-radius:10px;font-weight:700;font-size:15px;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.artistHead span{font-weight:400;font-size:12px;opacity:.75;flex:0 0 auto}
+@media(orientation:landscape){.artistHead{padding:5px 10px;font-size:13px;margin:6px 0 2px}}

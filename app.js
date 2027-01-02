@@ -261,7 +261,7 @@ function getList() {
   }
   if (tab === 'all') {
     if (opts.sort === 'title') source.sort((a, b) => a.title.localeCompare(b.title, 'zh-TW'))
-    if (opts.sort === 'artist') source.sort((a, b) => a.artist.localeCompare(b.artist, 'zh-TW'))
+    if (opts.sort === 'artist') source.sort((a, b) => a.artist.localeCompare(b.artist, 'zh-TW') || a.title.localeCompare(b.title, 'zh-TW'))
     if (opts.sort === 'count') source.sort((a, b) => (state.counts[b.id] || 0) - (state.counts[a.id] || 0))
   }
   return source
@@ -306,6 +306,9 @@ function renderList() {
     tools.firstElementChild.setAttribute('aria-pressed', freshOnly)
   }
   const empty = (ic, t, action) => `<div class="empty">${icon(ic)}<strong>${h(t)}</strong>${action}</div>`
+  const artistCounts = {}
+  if (tab === 'all' && opts.sort === 'artist') arr.forEach((s) => { artistCounts[s.artist] = (artistCounts[s.artist] || 0) + 1 })
+  let lastArtist = null
   let html = arr
     .map((s) => {
       let current = s.id === (guest ? room.state()?.id : now.id) && !queue
@@ -315,7 +318,9 @@ function renderList() {
       const subtitle = queue
         ? (s.person ? s.person + ' · ' : '') + s.artist + ' · ' + verLabel(s.version ?? (s.v?.[1]?1:0),s)
         : s.artist + ' · ' + (s.lang ? s.lang + ' · ' : '') + verBadge(s) + (opts.sort === 'count' ? ' · ' + (state.counts[s.id] || 0) + ' 次' : '')
-      return `<div class="song ${current ? 'current' : ''}" data-song="${s.id}">
+      const head = tab === 'all' && opts.sort === 'artist' && s.artist !== lastArtist ? `<div class="artistHead" role="heading" aria-level="3">🎤 ${h(s.artist)}<span>${artistCounts[s.artist]} 首</span></div>` : ''
+      lastArtist = s.artist
+      return head + `<div class="song ${current ? 'current' : ''}" data-song="${s.id}">
    <button class="songMain" data-go="${queue ? 'playQ' : guest ? 'queue' : 'playSong'}" data-id="${k}" title="${guest ? '點歌' : '播放'} ${h(s.title)}">
    <span class="art" style="--x:${0.25 + (art % 4) * 33.16}%;--y:${0.25 + Math.floor(art / 4) * 33.16}%">${current ? beat : ''}</span>
    <span class="songText"><b>${h(s.title)}</b><small>${h(subtitle)}</small></span></button>
