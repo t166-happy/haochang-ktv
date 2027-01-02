@@ -8,8 +8,9 @@ function push(list,s){const k=(s.title+"|"+(s.artist||"")).toLowerCase();const v
 export const KTV_SONGS=[];
 for(const s of extraSongs)push(KTV_SONGS,{...s,source:"官方MV",versions:{mv:s.videoId||null,karaoke:s.backingId||null}});
 // 精選歌單為混合來源無法逐首確認官方，已移除不收錄
+const OFFICIAL_KARAOKE={"318": "bCH2axGc9fk", "409": "a_U25LrBomI", "226": "8qy97fKwcBo", "229": "AirQKgTTYnw", "230": "CCh5ZxSRJZg", "324": "HWrtU1ir7Fk", "421": "NA3QcWx1JCw", "427": "Eiw_g9l61X0", "447": "c9P_lSnPSP8", "246": "0cqJN9WydjE", "484": "yTUAN-Xvei4", "256": "P-bbizhaJG4", "504": "lbOesvCOpCQ", "266": "3eMiE2ZRKWc", "267": "RkBhlbMwQoI", "550": "Skcm78Yu4as", "578": "XoKFf-HOii0"}; // 查證補上官方/KTV伴唱版17首，其餘32首待補
 const AMATEUR=/吉他|鋼琴|簡譜|MIDI|導音|自彈|翻唱|cover/i;
-for(const s of baseSongs){const amateur=AMATEUR.test(s.note||"");const back=amateur?null:((s.v||[])[1]||null);const raw={...s,v:[(s.v||[])[0]||"",back||"","",""],note:amateur?"待補官方伴唱版（已移除素人伴奏）":s.note};push(KTV_SONGS,{id:"d"+s.id,title:s.title,artist:s.artist,category:s.category,videoId:(s.v||[])[0]||null,backingId:back,note:raw.note,source:"原曲庫",versions:{mv:(s.v||[])[0]||null,karaoke:back},raw});}
+for(const s of baseSongs){const amateur=AMATEUR.test(s.note||"");const back=amateur?(OFFICIAL_KARAOKE[s.id]||null):((s.v||[])[1]||null);const raw={...s,v:[(s.v||[])[0]||"",back||"","",""],note:amateur?(back?"官方伴唱版（查證補上）":"待補官方伴唱版（已移除素人伴奏）"):s.note};push(KTV_SONGS,{id:"d"+s.id,title:s.title,artist:s.artist,category:s.category,videoId:(s.v||[])[0]||null,backingId:back,note:raw.note,source:"原曲庫",versions:{mv:(s.v||[])[0]||null,karaoke:back},raw});}
 // app.js 相容格式（v 陣列）
 export const songs=KTV_SONGS.filter(s=>s.videoId).map(s=>s.raw?{...s.raw,labels:["官方MV版","官方伴唱版",s.raw.labels?.[2]||"MV備選",s.raw.labels?.[3]||"伴唱備選"],versions:s.versions}:{id:s.id,title:s.title,artist:s.artist,category:s.category,note:s.note||"",art:0,v:[s.videoId,s.backingId||"","",""],labels:["官方MV版","官方伴唱版","",""],versions:s.versions,zy:""});
 export const KTV_SONG_COUNT=KTV_SONGS.length;
