@@ -13,7 +13,7 @@ import {
   saveKey,
 } from './core.js'
 import { studio } from './sound.js?v=5'
-import { lobby } from './room.js?v=3'
+import { lobby } from './room.js?v=4'
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)]
 const icon = (n) => `<svg class="i" aria-hidden="true"><use href="assets/icons.svg#${n}"></use></svg>`
@@ -1598,6 +1598,44 @@ function restore(input) {
   close()
   say('歌單已匯入')
 }
+const REACTIONS = {
+  like: { icon: '👍', label: '點讚', bits: ['👍', '❤️', '✨'] },
+  fireworks: { icon: '🎆', label: '煙火', bits: ['🎆', '✨', '⭐', '💫'] },
+  confetti: { icon: '🎉', label: '彩帶', bits: ['🎉', '🎊', '✨', '🎈'] },
+  clap: { icon: '👏', label: '拍手', bits: ['👏', '👏', '✨'] },
+}
+let reactionCount = 0
+function showReaction(kind, person = '') {
+  const r = REACTIONS[kind]
+  if (!r || reactionCount >= 5) return
+  reactionCount++
+  const host = document.fullscreenElement || $('#stage') || document.body
+  const layer = document.createElement('div')
+  layer.className = 'ktv-reaction'
+  layer.setAttribute('aria-live', 'polite')
+  layer.setAttribute('aria-label', (person ? person + ' ' : '') + r.label)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const n = reduced ? 1 : kind === 'fireworks' || kind === 'confetti' ? 9 : 6
+  for (let i = 0; i < n; i++) {
+    const bit = document.createElement('span')
+    bit.textContent = r.bits[i % r.bits.length]
+    bit.style.left = 8 + Math.random() * 84 + '%'
+    bit.style.bottom = 6 + Math.random() * 18 + '%'
+    bit.style.fontSize = 20 + Math.random() * 18 + 'px'
+    bit.style.animationDelay = Math.random() * 0.25 + 's'
+    bit.style.setProperty('--dx', (Math.random() * 90 - 45).toFixed(0) + 'px')
+    bit.style.setProperty('--rot', (Math.random() * 70 - 35).toFixed(0) + 'deg')
+    layer.append(bit)
+  }
+  if (person) {
+    const tag = document.createElement('small')
+    tag.textContent = r.icon + ' ' + String(person).slice(0, 16)
+    layer.append(tag)
+  }
+  host.append(layer)
+  setTimeout(() => { layer.remove(); reactionCount = Math.max(0, reactionCount - 1) }, reduced ? 1200 : 2100)
+}
+window.KTV_REACTION = showReaction
 function roomState() {
   return {
     id: now.local ? '' : now.id,
@@ -1620,7 +1658,9 @@ function renderRoom() {
     state.queue = s.queue || []
     panel.innerHTML = `<div id="remotePanel"><div class="spread"><b>${h(s.title)} · ${h(s.artist)}</b>${btn('room', '包廂', 'Users')}</div><small>${h(s.mode === 'tv' ? '電視原唱模式' : s.idx % 2 ? '伴唱' : '原唱')} · ${s.playing ? '播放中' : '準備中'}</small>
  <div class="group">${['play', 'next', 'orig', 'back', 'restart'].map((cmd, i) => btn('remote', [s.playing ? '暫停' : '播放', '切歌', '原唱', '伴唱', '重唱'][i], '', 'soft', '', cmd)).join('')}</div>
- <div class="group">${btn('remote', '音量 −', '', 'mini', '', 'vol-')}${btn('remote', '音量 ＋', '', 'mini', '', 'vol+')}${btn('remote', '鼓掌', '', 'mini', '', 'cheer')}${btn('remote', 'Echo −', '', 'mini', '', 'echo-')}${btn('remote', 'Echo ＋', '', 'mini', '', 'echo+')}</div></div>`
+ <div class="group reactionGroup" aria-label="送小動畫">${btn('remote', '👍 點讚', '', 'mini', '', 'like')}${btn('remote', '🎆 煙火', '', 'mini', '', 'fireworks')}${btn('remote', '🎉 彩帶', '', 'mini', '', 'confetti')}${btn('remote', '👏 拍手', '', 'mini', '', 'clap')}</div>
+ <div class="group">${btn('roomMic', room.mic() ? '🔇 關閉麥克風' : '🎤 開麥合唱', '', room.mic() ? 'solid' : 'outline')}${btn('remote', '音量 −', '', 'mini', '', 'vol-')}${btn('remote', '音量 ＋', '', 'mini', '', 'vol+')}${btn('remote', 'Echo −', '', 'mini', '', 'echo-')}${btn('remote', 'Echo ＋', '', 'mini', '', 'echo+')}</div>
+ <small>${room.mic() ? '🎤 合唱中：你的歌聲在房主裝置播放，建議戴耳機。' : s.micAllow === false ? '房主目前未開放來賓麥克風。' : '可開自己的麥克風合唱，建議戴耳機避免回授。'}</small></div>`
   } else if (room.on())
     panel.innerHTML = `<span>${h(room.status())}</span>${btn('room', '包廂設定', 'QrCode')}`
   renderList()
@@ -1640,7 +1680,10 @@ function remoteAction(a, v, person) {
     return
   }
   if (a === 'queue' && inCatalogue(v)) return enqueue(v, false, person)
-  if (a === 'cheer') return say(person + ' 給你掌聲 👏👏👏')
+  if (a === 'cheer') return showReaction('clap', person)
+  if (a === 'reaction') return showReaction(v, person)
+  if (a === 'mic-on') return say('🎤 ' + person + ' 已開麥合唱')
+  if (a === 'mic-off') return say(person + ' 已關閉麥克風')
   if (a === 'vol+' || a === 'vol-') return setVol(opts.volume + (a === 'vol+' ? 5 : -5), false)
   if (a === 'echo+' || a === 'echo-') return music.adjust(a === 'echo+' ? 2 : -2)
   if (['next', 'play', 'orig', 'back', 'restart'].includes(a) && !(tv() && a === 'back')) act(a)
@@ -2103,7 +2146,10 @@ function act(a, id = '', target) {
       room.open()
       break
     case 'remote':
-      room.send(id)
+      if (REACTIONS[id]) {
+        showReaction(id, '你')
+        room.send('reaction', id)
+      } else room.send(id)
       break
     case 'mix':
       music.open()

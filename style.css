@@ -2257,3 +2257,50 @@ main.wrap,main.wrap>*,.console,.panel,.hk-panel,.ktv-note-panel,#ktvRoomEntry,#k
  #singBar #takesBtn{grid-column:1/-1;order:3;min-height:44px}
 }
 
+
+/* ===== 包廂小動畫＋來賓合唱 v31：小尺寸、不遮歌詞、直橫屏不溢出 ===== */
+.stage{position:relative}
+.ktv-reaction{position:absolute;inset:0;z-index:30;overflow:hidden;pointer-events:none}
+body>.ktv-reaction{position:fixed;inset:0;z-index:160}
+.ktv-reaction span{position:absolute;line-height:1;opacity:0;filter:drop-shadow(0 2px 5px #000a);animation:ktvReactionFloat 1.9s ease-out forwards;will-change:transform,opacity}
+.ktv-reaction small{position:absolute;right:10px;bottom:10px;max-width:min(46vw,220px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#0009;color:#fff;border:1px solid #ffffff33;border-radius:999px;padding:4px 9px;font-size:12px;font-weight:700;animation:ktvReactionTag 2s ease-out forwards}
+@keyframes ktvReactionFloat{0%{opacity:0;transform:translate(0,12px) scale(.65) rotate(0)}18%{opacity:1}100%{opacity:0;transform:translate(var(--dx,0),-118px) scale(1.08) rotate(var(--rot,0))}}
+@keyframes ktvReactionTag{0%,100%{opacity:0;transform:translateY(6px)}15%,78%{opacity:1;transform:none}}
+#remotePanel{min-width:0;max-width:100%;box-sizing:border-box}
+#remotePanel .group{display:flex;flex-wrap:wrap;gap:7px;min-width:0}
+#remotePanel .group button{flex:1 1 76px;min-width:0;min-height:42px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:7px 6px}
+#remotePanel .reactionGroup button{flex-basis:70px;font-size:14px}
+#remotePanel small{display:block;margin-top:7px;color:#c9c5e6}
+@media(max-width:420px) and (orientation:portrait){
+ #roomStatus{padding:10px 12px}
+ #remotePanel .group button{flex-basis:calc(50% - 4px);min-height:44px}
+ #remotePanel .reactionGroup button{flex-basis:calc(25% - 6px);font-size:13px;padding-inline:2px}
+ .ktv-reaction small{right:7px;bottom:7px;font-size:11px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ #roomStatus{padding:7px 10px;min-height:0}
+ #remotePanel .group{gap:5px;margin-top:5px}
+ #remotePanel .group button{flex:1 1 auto;min-height:34px;padding:4px 8px;font-size:13px}
+ #remotePanel small{margin-top:3px;font-size:11px}
+ .ktv-reaction span{animation-duration:1.55s}
+}
+@media(prefers-reduced-motion:reduce){
+ .ktv-reaction span,.ktv-reaction small{animation:ktvReactionTag 1.1s ease-out forwards!important}
+}
+
+/* ===== 歌庫捲動修復 v31：直屏整頁自然捲、橫屏框內觸控捲 ===== */
+html,body{overflow-y:auto;touch-action:pan-y}
+.browser{contain:none}
+.results,.hk-list{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior-y:auto;scrollbar-gutter:stable}
+.results .song,.results button,.hk-list .hk-song,.hk-list button{touch-action:pan-y}
+@media(max-width:840px) and (orientation:portrait){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:visible!important;contain:none!important}
+ .results{max-height:none!important;overflow:visible!important;flex:none!important;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+ .hk-list{max-height:none!important;overflow:visible!important}
+ #hkOverlay{overflow:visible!important}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:hidden!important}
+ .results{max-height:52dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+ .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+}

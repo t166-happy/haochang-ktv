@@ -612,6 +612,39 @@ main.wrap,main.wrap>*,.console,.panel,.hk-panel,.ktv-note-panel,#ktvRoomEntry,#k
  #singBar #takesBtn{grid-column:1/-1;order:3;min-height:44px}
 }
 
+/* 包廂小動畫＋來賓合唱 v31 */
+.ktv-room-social{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:10px;min-width:0}
+.ktv-room-social[hidden]{display:none!important}
+.ktv-room-social .hk-btn{min-width:0;min-height:42px;padding:7px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.ktv-room-social .ktv-guest-mic{grid-column:1/-1;background:#ff4d7e;color:#fff;border-color:#ff7aa2;font-weight:900}
+.ktv-room-social .ktv-guest-mic.on{background:#26324d;color:#b9f4dc}
+.ktv-room-social-status{grid-column:1/-1;color:#b9b6d6;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
+@media(max-width:420px) and (orientation:portrait){
+ .ktv-room-social{gap:5px}
+ .ktv-room-social .hk-btn{min-height:44px;font-size:13px;padding-inline:1px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .ktv-room-social{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(118px,1.35fr);gap:5px;margin-top:6px}
+ .ktv-room-social .hk-btn{min-height:34px;padding:4px 5px;font-size:12.5px}
+ .ktv-room-social .ktv-guest-mic{grid-column:auto}
+ .ktv-room-social-status{font-size:11px}
+}
+/* 歌庫捲動修復 v31：直屏整頁自然捲、橫屏框內觸控捲 */
+html,body{overflow-y:auto;touch-action:pan-y}
+.browser{contain:none}
+.results,.hk-list{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior-y:auto}
+.results .song,.results button,.hk-list .hk-song,.hk-list button{touch-action:pan-y}
+@media(max-width:840px) and (orientation:portrait){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:visible!important;contain:none!important}
+ .results{max-height:none!important;overflow:visible!important;flex:none!important;padding-bottom:calc(28px + env(safe-area-inset-bottom))}
+ .hk-list{max-height:none!important;overflow:visible!important}
+ #hkOverlay{overflow:visible!important}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:hidden!important}
+ .results{max-height:52dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+ .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+}
 `;
 
 const HTML = `
@@ -814,6 +847,7 @@ const S = {
   melody: parseMelody("C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4"),
   library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
   scoring: null, role: "host", roomCode: null, channel: null, roomPanelOpen: false,
+  roomPeer: null, roomConn: null, roomConns: new Map(), guestMicOn: false, guestMicCall: null, guestMicStream: null, remoteMicAudios: new Map(), roomPeerStatus: "", _reactionIds: new Set(),
 };
 // 舊版導唱配色（橘黃/灰紫）自動遷移為白字＋亮藍圓點
 if (S.sung === "#ffb340" || S.sung === "#38b6ff") { S.sung = "#00d4ff"; store.set("sung", S.sung); }
@@ -1370,16 +1404,19 @@ function broadcast(msg) {
   try { localStorage.setItem("hk-room-" + S.roomCode, JSON.stringify(msg)); } catch {}
 }
 function joinRoom(code, role) {
+  closeRoomPeer();
   S.roomCode = code; S.role = role;
   try { S.channel?.close(); } catch {}
   if ("BroadcastChannel" in window) {
     S.channel = new BroadcastChannel("haochang-karaoke-" + code);
     S.channel.onmessage = (e) => onRoomMessage(e.data);
   }
+  connectRoomPeer();
   renderRoom();
 }
 function onRoomMessage(msg) {
   if (!msg || msg.room !== S.roomCode || msg.from === S.role) return;
+  if (msg.type === "reaction") { showRoomReaction(msg.kind, msg.name || "來賓", msg.id); return; }
   if (S.role !== "phone") { // 主機/電視接收手機請求
     if (msg.type === "request-queue" && msg.song) { S.queue.push(msg.song); saveQueue(); toast(`📱 手機點歌：${msg.song.title}`); }
     if (msg.type === "request-play" && msg.song) loadSong(msg.song);
@@ -1403,6 +1440,158 @@ async function supabaseInsert(song) {
       body: JSON.stringify({ room_code: S.roomCode, title: song.title, artist: song.artist, video_id: song.videoId || null, playlist_id: song.playlistId || null }),
     });
   } catch (e) { console.warn("[karaoke] Supabase 寫入失敗", e); }
+}
+/* 包廂小動畫＋來賓麥克風合唱：PeerJS 跨裝置即時傳送；同瀏覽器另用 BroadcastChannel 備援 */
+const ROOM_REACTIONS = ["like", "fireworks", "confetti", "clap"];
+function showRoomReaction(kind, name = "來賓", id = "") {
+  if (!ROOM_REACTIONS.includes(kind)) return;
+  if (id) {
+    if (S._reactionIds.has(id)) return;
+    S._reactionIds.add(id);
+    if (S._reactionIds.size > 80) S._reactionIds = new Set([...S._reactionIds].slice(-40));
+  }
+  if (window.KTV_REACTION) window.KTV_REACTION(kind, name);
+  else toast({ like: "👍", fireworks: "🎆", confetti: "🎉", clap: "👏" }[kind] + " " + name);
+}
+function updateRoomSocialUI() {
+  const bar = $("ktvRoomSocial"), mic = $("ktvGuestMicBtn"), status = $("ktvRoomSocialStatus");
+  if (bar) bar.hidden = !S.roomCode;
+  if (mic) {
+    mic.hidden = S.role !== "phone";
+    mic.textContent = S.guestMicOn ? "🔇 關閉麥克風" : "🎤 開麥合唱";
+    mic.classList.toggle("on", S.guestMicOn);
+    mic.setAttribute("aria-pressed", S.guestMicOn ? "true" : "false");
+  }
+  if (status) status.textContent = S.role === "phone"
+    ? (S.guestMicOn ? "🎤 合唱中：你的歌聲會在主機／電視裝置播放，建議戴耳機避免回授。" : "送小動畫到主畫面，或開自己的麥克風合唱（建議戴耳機）。" + (S.roomPeerStatus ? " " + S.roomPeerStatus : ""))
+    : (S.remoteMicAudios.size ? `🎤 ${S.remoteMicAudios.size} 位來賓合唱中；小動畫會小小顯示在主畫面，不遮歌詞。` : "來賓可送點讚／煙火／彩帶／拍手小動畫，也可開自己的麥克風合唱。" + (S.roomPeerStatus ? " " + S.roomPeerStatus : ""));
+}
+function loadPeerScript() {
+  if (window.Peer) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = "assets/peer.js"; el.onload = resolve; el.onerror = reject;
+    document.head.append(el);
+  });
+}
+function stopGuestRoomMic(notify = true) {
+  const was = S.guestMicOn;
+  S.guestMicOn = false;
+  try { S.guestMicCall?.close(); } catch {}
+  S.guestMicCall = null;
+  S.guestMicStream?.getTracks().forEach((t) => t.stop());
+  S.guestMicStream = null;
+  if (was && notify) updateRoomSocialUI();
+}
+function closeRoomPeer() {
+  stopGuestRoomMic(false);
+  for (const x of S.remoteMicAudios.values()) { try { x.call?.close(); } catch {} x.audio?.pause(); x.audio?.remove(); }
+  S.remoteMicAudios.clear();
+  try { S.roomConn?.close(); } catch {}
+  for (const c of S.roomConns.keys()) { try { c.close(); } catch {} }
+  S.roomConns.clear(); S.roomConn = null;
+  try { S.roomPeer?.destroy(); } catch {}
+  S.roomPeer = null; S.roomPeerStatus = "";
+}
+async function connectRoomPeer() {
+  if (!S.roomCode || S.roomPeer || !window.RTCPeerConnection) return;
+  const code = S.roomCode, role = S.role;
+  try { await loadPeerScript(); } catch { S.roomPeerStatus = "即時連線元件載入失敗。"; updateRoomSocialUI(); return; }
+  if (S.roomCode !== code || S.role !== role || S.roomPeer) return;
+  const hostId = "hcktv-karaoke-" + code;
+  const myId = role === "phone" ? "hcguest-karaoke-" + Math.random().toString(36).slice(2, 12) : hostId;
+  const peer = new window.Peer(myId, { debug: 0 });
+  S.roomPeer = peer;
+  peer.on("error", (e) => {
+    if (S.roomPeer !== peer) return;
+    if (e?.type === "unavailable-id") S.roomPeerStatus = "主機／電視已在接收來賓動畫與麥克風。";
+    else if (e?.type === "peer-unavailable") S.roomPeerStatus = "尚未連到主機，請確認主機包廂已開啟。";
+    else S.roomPeerStatus = "即時連線暫時失敗，點歌仍可使用。";
+    updateRoomSocialUI();
+  });
+  peer.on("connection", (conn) => {
+    if (role === "phone") { conn.close(); return; }
+    let guestName = "來賓";
+    conn.on("open", () => { S.roomConns.set(conn, guestName); updateRoomSocialUI(); });
+    conn.on("data", (m) => {
+      if (m?.type === "hello") { guestName = String(m.name || "來賓").slice(0, 16); S.roomConns.set(conn, guestName); return; }
+      if (m?.type !== "reaction" || !ROOM_REACTIONS.includes(m.kind)) return;
+      showRoomReaction(m.kind, guestName, m.id);
+      for (const other of S.roomConns.keys()) if (other !== conn && other.open) { try { other.send({ type: "reaction", kind: m.kind, name: guestName, id: m.id }); } catch {} }
+    });
+    const done = () => { S.roomConns.delete(conn); updateRoomSocialUI(); };
+    conn.on("close", done); conn.on("error", done);
+  });
+  peer.on("call", (call) => {
+    if (role === "phone" || !String(call.peer || "").startsWith("hcguest-karaoke-")) { try { call.close(); } catch {} return; }
+    const guestName = String(call.metadata?.name || "來賓").slice(0, 16);
+    call.answer();
+    call.on("stream", (stream) => {
+      if (S.roomPeer !== peer) return;
+      S.remoteMicAudios.get(call.peer)?.audio?.remove();
+      const audio = document.createElement("audio");
+      audio.autoplay = true; audio.playsInline = true; audio.volume = 0.92; audio.srcObject = stream; audio.style.display = "none";
+      document.body.append(audio);
+      audio.play().catch(() => toast("來賓麥克風已連線，請點一下主畫面啟用聲音"));
+      S.remoteMicAudios.set(call.peer, { call, audio, name: guestName });
+      toast("🎤 " + guestName + " 已開麥合唱");
+      updateRoomSocialUI();
+    });
+    const done = () => {
+      if (S.remoteMicAudios.get(call.peer)?.call === call) {
+        S.remoteMicAudios.get(call.peer).audio?.remove();
+        S.remoteMicAudios.delete(call.peer);
+        updateRoomSocialUI();
+      }
+    };
+    call.on("close", done); call.on("error", done);
+  });
+  peer.on("open", () => {
+    if (S.roomPeer !== peer) return;
+    S.roomPeerStatus = role === "phone" ? "正在連接主機…" : "";
+    if (role === "phone") {
+      const conn = peer.connect(hostId, { reliable: true, serialization: "json" });
+      S.roomConn = conn;
+      conn.on("open", () => { S.roomPeerStatus = "已連到主機。"; try { conn.send({ type: "hello", name: "包廂來賓" }); } catch {} updateRoomSocialUI(); });
+      conn.on("data", (m) => { if (m?.type === "reaction") showRoomReaction(m.kind, m.name || "來賓", m.id); });
+      conn.on("close", () => { if (S.roomConn === conn) { S.roomPeerStatus = "與主機的即時連線已結束。"; updateRoomSocialUI(); } });
+      conn.on("error", () => { S.roomPeerStatus = "即時連線失敗，請重新整理後再試。"; updateRoomSocialUI(); });
+    }
+    updateRoomSocialUI();
+  });
+}
+function sendRoomReaction(kind) {
+  if (!S.roomCode || !ROOM_REACTIONS.includes(kind)) return;
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const name = S.role === "phone" ? "你" : S.role === "tv" ? "電視" : "主機";
+  showRoomReaction(kind, name, id);
+  broadcast({ type: "reaction", kind, name: S.role === "phone" ? "來賓" : name, id });
+  const msg = { type: "reaction", kind, name: S.role === "phone" ? "來賓" : name, id };
+  try { if (S.roomConn?.open) S.roomConn.send(msg); } catch {}
+  for (const conn of S.roomConns.keys()) { try { if (conn.open) conn.send(msg); } catch {} }
+}
+async function toggleGuestRoomMic() {
+  if (S.role !== "phone" || !S.roomCode) return;
+  if (S.guestMicOn) { stopGuestRoomMic(); toast("麥克風已關閉"); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { toast("此瀏覽器不支援麥克風，請用 HTTPS 開啟"); return; }
+  try {
+    await connectRoomPeer();
+    S.guestMicStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false,
+    });
+    if (!S.roomPeer) throw new Error("peer unavailable");
+    S.guestMicCall = S.roomPeer.call("hcktv-karaoke-" + S.roomCode, S.guestMicStream, { metadata: { name: "包廂來賓" } });
+    if (!S.guestMicCall) throw new Error("call failed");
+    S.guestMicOn = true;
+    S.guestMicCall.on("close", () => { if (S.guestMicOn) { stopGuestRoomMic(); toast("麥克風連線已結束"); } });
+    S.guestMicCall.on("error", () => { stopGuestRoomMic(); toast("麥克風連線失敗，請重試"); });
+    toast("🎤 已開麥合唱，建議戴耳機避免回授");
+    updateRoomSocialUI();
+  } catch {
+    stopGuestRoomMic(false);
+    toast("無法開啟麥克風，請允許瀏覽器麥克風權限後重試");
+    updateRoomSocialUI();
+  }
 }
 const ROOM_ROLE_LABEL = { host: "主機", tv: "電視投影", phone: "手機點歌" };
 async function copyRoomText(text, label) {
@@ -1468,7 +1657,7 @@ function bindRoomPanel(prefix) {
   };
   const goTv = $(prefix + "GoTv"), leave = $(prefix + "LeaveRoom");
   if (goTv) goTv.onclick = () => setRole("tv", S.roomCode);
-  if (leave) leave.onclick = () => { S.roomCode = null; S.role = "host"; S.roomPanelOpen = false; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); };
+  if (leave) leave.onclick = () => { closeRoomPeer(); S.roomCode = null; S.role = "host"; S.roomPanelOpen = false; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); };
 }
 function renderRoom() {
   // 包廂區只保留分頁下方常駐入口，曲庫內不再有第二份包廂區（避免重複/重疊）
@@ -1484,6 +1673,7 @@ function renderRoom() {
   if (viewBtn) { viewBtn.hidden = !S.roomCode; viewBtn.textContent = S.roomPanelOpen ? "收起 QR Code／連結" : "查看 QR Code／連結"; viewBtn.setAttribute("aria-expanded", S.roomPanelOpen ? "true" : "false"); }
   if (copyBtn) copyBtn.hidden = !S.roomCode;
   if (entryBody) { entryBody.hidden = !S.roomPanelOpen; entryBody.innerHTML = roomPanelHTML("ktvEntry"); bindRoomPanel("ktvEntry"); }
+  updateRoomSocialUI();
 }
 function setRole(role, code) {
   joinRoom(code, role);
@@ -1545,7 +1735,7 @@ function buildOverlay() {
   if (nav && !$("ktvRoomEntry")) {
     const re = document.createElement("section");
     re.id = "ktvRoomEntry"; re.setAttribute("aria-label", "開包廂與已開包廂資訊");
-    re.innerHTML = `<div class="ktv-room-head"><div class="ktv-room-meta"><strong>🚪 包廂</strong><div class="hk-note" id="ktvRoomEntryInfo">尚未開包廂</div></div><div class="ktv-room-actions"><button type="button" class="hk-btn primary" id="ktvRoomOpenBtn">🚪 開包廂・顯示 QR Code</button><button type="button" class="hk-btn primary" id="ktvRoomViewBtn" aria-expanded="false" hidden>查看 QR Code／連結</button><button type="button" class="hk-btn" id="ktvRoomCopyBtn" hidden>📋 複製手機點歌連結</button></div></div><div id="ktvRoomEntryBody" hidden></div>`;
+    re.innerHTML = `<div class="ktv-room-head"><div class="ktv-room-meta"><strong>🚪 包廂</strong><div class="hk-note" id="ktvRoomEntryInfo">尚未開包廂</div></div><div class="ktv-room-actions"><button type="button" class="hk-btn primary" id="ktvRoomOpenBtn">🚪 開包廂・顯示 QR Code</button><button type="button" class="hk-btn primary" id="ktvRoomViewBtn" aria-expanded="false" hidden>查看 QR Code／連結</button><button type="button" class="hk-btn" id="ktvRoomCopyBtn" hidden>📋 複製手機點歌連結</button></div></div><div class="ktv-room-social" id="ktvRoomSocial" hidden aria-label="包廂小動畫與來賓合唱"><button type="button" class="hk-btn" data-room-reaction="like">👍 點讚</button><button type="button" class="hk-btn" data-room-reaction="fireworks">🎆 煙火</button><button type="button" class="hk-btn" data-room-reaction="confetti">🎉 彩帶</button><button type="button" class="hk-btn" data-room-reaction="clap">👏 拍手</button><button type="button" class="hk-btn ktv-guest-mic" id="ktvGuestMicBtn" aria-pressed="false" hidden>🎤 開麥合唱</button><div class="ktv-room-social-status" id="ktvRoomSocialStatus" role="status"></div></div><div id="ktvRoomEntryBody" hidden></div>`;
     nav.after(re);
   }
   if (nav && !$("ktvQueueBelow")) {
@@ -1645,6 +1835,8 @@ function bind() {
   $("ktvRoomViewBtn").onclick = () => { S.roomPanelOpen = !S.roomPanelOpen; renderRoom(); if (S.roomPanelOpen) $("ktvRoomEntry")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
   $("ktvRoomCopyBtn").onclick = () => { if (S.roomCode) copyRoomText(roomUrl("phone"), "手機點歌連結"); };
   const hkRoomBtnEl=$("hkRoomBtn"); if(hkRoomBtnEl) hkRoomBtnEl.onclick = () => { showHkView("library"); openRoomEntry(); };
+  document.querySelectorAll("[data-room-reaction]").forEach((b) => b.onclick = () => sendRoomReaction(b.dataset.roomReaction));
+  const guestMicBtn = $("ktvGuestMicBtn"); if (guestMicBtn) guestMicBtn.onclick = toggleGuestRoomMic;
   renderRoom();
   // 曲庫
   $("hkSearch").oninput = renderSongs;
