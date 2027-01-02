@@ -185,11 +185,11 @@ export function makeRoomCode() {
 
 /* ================= 介面 ================= */
 const CSS = `
-.hk-overlay{position:fixed;inset:0;z-index:9999;background:#0d0d16;color:#f4f2ff;overflow:auto;font-family:system-ui,"Noto Sans TC",sans-serif}
-.hk-overlay[hidden]{display:none}
-.hk-head{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:10px 14px;background:rgba(13,13,22,.94);border-bottom:1px solid #2b2b44}
+.hk-inline{color:#f4f2ff;font-family:system-ui,"Noto Sans TC",sans-serif;margin-top:14px}
+.hk-inline[hidden]{display:none}
+.hk-head{display:flex;gap:8px;align-items:center;padding:10px 14px;background:rgba(13,13,22,.94);border-bottom:1px solid #2b2b44}
 .hk-head h2{font-size:18px;margin:0;flex:1}
-.hk-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+.hk-grid{display:grid;grid-template-columns:1fr;gap:14px;padding:14px 0}
 @media(max-width:900px){.hk-grid{grid-template-columns:1fr}}
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
@@ -204,8 +204,8 @@ const CSS = `
 .hk-panel h3{margin:0 0 10px;font-size:15px}
 .hk-panel label{display:block;font-size:13px;color:#b9b6d6;margin:8px 0 4px}
 .hk-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.hk-overlay input[type=text],.hk-overlay input[type=search],.hk-overlay input[type=number],.hk-overlay textarea,.hk-overlay select{background:#0d0d16;color:#f4f2ff;border:1px solid #3a3a5c;border-radius:9px;padding:9px 10px;font-size:14px;width:100%;box-sizing:border-box}
-.hk-overlay textarea{min-height:86px;resize:vertical}
+.hk-inline input[type=text],.hk-inline input[type=search],.hk-inline input[type=number],.hk-inline textarea,.hk-inline select{background:#0d0d16;color:#f4f2ff;border:1px solid #3a3a5c;border-radius:9px;padding:9px 10px;font-size:14px;width:100%;box-sizing:border-box}
+.hk-inline textarea{min-height:86px;resize:vertical}
 .hk-btn{background:#26264a;color:#f4f2ff;border:1px solid #3f3f6e;border-radius:9px;padding:9px 13px;cursor:pointer;font-size:14px}
 .hk-btn:hover{background:#30305c}.hk-btn.primary{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 .hk-btn.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
@@ -239,10 +239,9 @@ body.hk-phone .hk-main .hk-panel:not(.hk-keep){display:none}
 
 const HTML = `
 <div class="hk-head">
-  <h2>🎤 字幕伴唱模式 <span id="hkRole" class="hk-note"></span></h2>
+  <h2>🎤 字幕伴唱 <span id="hkRole" class="hk-note"></span></h2>
   <button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button>
   <button class="hk-btn" id="hkRoomBtn" type="button">包廂</button>
-  <button class="hk-btn" id="hkClose" type="button">✕ 關閉</button>
 </div>
 <div class="hk-grid">
  <div class="hk-main">
@@ -986,29 +985,22 @@ function buildOverlay() {
   const style = document.createElement("style");
   style.textContent = CSS;
   document.head.appendChild(style);
-  const div = document.createElement("div");
-  div.className = "hk-overlay"; div.id = "hkOverlay"; div.hidden = true;
+  const div = document.createElement("section");
+  div.className = "hk-inline"; div.id = "hkOverlay"; div.hidden = false;
+  div.setAttribute("aria-label","字幕伴唱、音高評分與包廂點歌");
   div.innerHTML = HTML;
-  document.body.appendChild(div);
+  (document.querySelector("main .left") || document.querySelector("main") || document.body).appendChild(div);
   bind();
 }
 function openKaraoke() {
   buildOverlay();
   $("hkOverlay").hidden = false;
   S.open = true;
-  document.body.style.overflow = "hidden";
   if (!S.library.length) buildLibrary();
   renderQueue(); renderBeatDots();
   requestAnimationFrame(loop);
 }
-function closeKaraoke() {
-  $("hkOverlay").hidden = true;
-  S.open = false;
-  document.body.style.overflow = "";
-  document.body.classList.remove("hk-tv", "hk-phone");
-  try { S.player?.pauseVideo?.(); } catch {}
-  $("hkAudio")?.pause();
-}
+function closeKaraoke() { /* 已整合進原頁面，不再關閉/離開模式 */ }
 function renderYtStatus() {
   const el = $("hkYtStatus"); if (!el) return;
   const conf = store.get("ytConfirmed", null);
@@ -1031,9 +1023,7 @@ function renderYtStatus() {
   if (clear) clear.onclick = () => { store.set("ytConfirmed", null); renderYtStatus(); };
 }
 function bind() {
-  $("hkClose").onclick = closeKaraoke;
   renderYtStatus();
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.open) closeKaraoke(); });
   $("hkTvBtn").onclick = () => {
     const on = document.body.classList.toggle("hk-tv");
     if (on) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1173,24 +1163,12 @@ function bind() {
   $("hkScoreStop").onclick = () => stopScoring(false);
 }
 
-// 入口按鈕（index.html 有 #karaokeBtn 就綁它，沒有就自己加一顆浮動按鈕）
+// 已整合進原 KTV 頁面：載入即嵌入左欄顯示，不開新分頁/新模式
 function init() {
-  const btn = document.getElementById("karaokeBtn");
-  if (btn) btn.addEventListener("click", openKaraoke);
-  else {
-    const b = document.createElement("button");
-    b.textContent = "🎤 字幕伴唱";
-    b.style.cssText = "position:fixed;right:14px;bottom:14px;z-index:9998;background:#ffb340;color:#241a00;border:0;border-radius:999px;padding:12px 18px;font-weight:700;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4)";
-    b.onclick = openKaraoke;
-    document.body.appendChild(b);
-  }
-  // 包廂連結直達：?karaoke-room=XXXXXX&karaoke-role=tv|phone
+  openKaraoke();
   const params = new URLSearchParams(location.search);
   const code = params.get("karaoke-room"), role = params.get("karaoke-role");
-  if (code) {
-    openKaraoke();
-    setRole(role === "tv" || role === "phone" ? role : "host", code.toUpperCase());
-  }
+  if (code) setRole(role === "tv" || role === "phone" ? role : "host", code.toUpperCase());
 }
 if (typeof document !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
