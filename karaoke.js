@@ -645,6 +645,24 @@ html,body{overflow-y:auto;touch-action:pan-y}
  .results{max-height:52dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
  .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
 }
+
+/* 歌庫框內捲動 v33：歌曲列表在框內捲，不是整頁一整排 */
+.browser{overflow:hidden!important;contain:layout paint;min-height:0}
+.results,.hk-list{touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin}
+.results .song,.results button,.hk-list .hk-song,.hk-list button{touch-action:pan-y}
+.results::-webkit-scrollbar,.hk-list::-webkit-scrollbar{width:6px}
+.results::-webkit-scrollbar-thumb,.hk-list::-webkit-scrollbar-thumb{background:#454258;border-radius:99px}
+@media(max-width:840px) and (orientation:portrait){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:hidden!important}
+ .results{height:min(56dvh,620px)!important;max-height:56dvh!important;min-height:260px;overflow-y:auto!important;overflow-x:hidden!important;flex:none!important;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+ .hk-list{max-height:52dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+ #hkOverlay{overflow:hidden!important}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .browser{height:auto!important;min-height:0!important;position:static!important;overflow:hidden!important}
+ .results{height:min(52dvh,420px)!important;max-height:52dvh!important;min-height:180px;overflow-y:auto!important;overflow-x:hidden!important;flex:none!important}
+ .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
+}
 `;
 
 const HTML = `
