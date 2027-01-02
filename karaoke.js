@@ -525,15 +525,40 @@ dialog{max-width:calc(100vw - 20px);max-height:92dvh;box-sizing:border-box}
  .ktv-room-grid{grid-template-columns:minmax(0,180px) minmax(0,1fr)}
  main.wrap{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 }
+
+/* ===== 五分頁按鈕文字不溢出 v29：圖示/標籤分行、標籤單行、待唱數字徽章 ===== */
+.ktv-tabs{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:5px;width:100%;max-width:1020px;margin:0 auto;box-sizing:border-box}
+.ktv-tab{position:relative;min-width:0!important;width:100%;box-sizing:border-box;overflow:hidden;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 1px!important;line-height:1.15!important;white-space:nowrap!important}
+.ktv-tab-icon{display:block;font-size:19px;line-height:1;flex:0 0 auto}
+.ktv-tab-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(12px,3.5vw,15px);font-weight:800;line-height:1.2;letter-spacing:0}
+.ktv-tab #hkQueueBadge{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#ff4d7e;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;pointer-events:none}
+.ktv-tab #hkQueueBadge[hidden]{display:none!important}
+@media(max-width:380px){.ktv-tabs{gap:3px}.ktv-tab{min-height:52px;padding:5px 0!important;border-radius:10px}.ktv-tab-icon{font-size:17px}.ktv-tab-label{font-size:12px}}
+@media(max-height:520px) and (orientation:landscape){
+ .ktv-tabs{gap:5px;padding:2px 0!important}
+ .ktv-tab{flex-direction:row!important;min-height:40px;padding:4px 6px!important;gap:6px}
+ .ktv-tab-icon{font-size:16px}
+ .ktv-tab-label{font-size:13.5px}
+ .ktv-tab #hkQueueBadge{position:static;flex:0 0 auto}
+}
+@media(min-width:641px) and (orientation:landscape){
+ .ktv-tab{flex-direction:row!important;min-height:48px;gap:7px}
+ .ktv-tab-label{font-size:15px}
+}
+/* 全面檢視：其他按鈕列文字不溢出（直屏/橫屏） */
+.console .duo button,.hk-overlay-tools button,#landscapeBtn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#tabs button,.chips button{white-space:nowrap;min-width:0}
+.ktv-room-actions .hk-btn{white-space:normal;overflow-wrap:anywhere}
+
 `;
 
 const HTML = `
 <nav class="ktv-tabs" role="tablist" aria-label="好唱 KTV 分頁">
-  <button class="ktv-tab active" type="button" role="tab" aria-selected="true" data-ktv-view="sing">🎤 歌唱</button>
-  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="library">🎵 曲庫點歌 <span id="hkQueueBadge"></span></button>
-  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="practice">🎯 練唱評分</button>
-  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="record">⏺ 錄音</button>
-  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="settings">⚙️ 設定工具</button>
+  <button class="ktv-tab active" type="button" role="tab" aria-selected="true" data-ktv-view="sing" aria-label="歌唱"><span class="ktv-tab-icon" aria-hidden="true">🎤</span><span class="ktv-tab-label">歌唱</span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="library" aria-label="曲庫點歌"><span class="ktv-tab-icon" aria-hidden="true">🎵</span><span class="ktv-tab-label">曲庫點歌</span><span id="hkQueueBadge" hidden></span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="practice" aria-label="練唱評分"><span class="ktv-tab-icon" aria-hidden="true">🎯</span><span class="ktv-tab-label">練唱評分</span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="record" aria-label="錄音"><span class="ktv-tab-icon" aria-hidden="true">⏺</span><span class="ktv-tab-label">錄音</span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="settings" aria-label="設定工具"><span class="ktv-tab-icon" aria-hidden="true">⚙️</span><span class="ktv-tab-label">設定工具</span></button>
 </nav>
 <div class="hk-view" id="hkViewMain">
 <div class="ktv-tools ktv-only-practice" id="ktvPracticeTools"></div>
@@ -848,7 +873,7 @@ function renderQueue() {
   if (window.KTV_MAIN) S.queue = window.KTV_MAIN.queue();
   updateSongOverlay();
   const el = $("hkQueue"); if (!el) return;
-  const badge = $("hkQueueBadge"); if (badge) badge.textContent = S.queue.length ? `（待唱 ${S.queue.length}）` : "";
+  const badge = $("hkQueueBadge"); if (badge) { badge.textContent = S.queue.length ? String(S.queue.length) : ""; badge.hidden = !S.queue.length; badge.title = S.queue.length ? `待唱 ${S.queue.length} 首` : ""; }
   renderPortraitQueue();
   $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
   el.innerHTML = S.queue.length ? S.queue.map((s, i) => `

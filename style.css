@@ -2170,3 +2170,29 @@ html,body{overflow-x:hidden}
 #hkOverlay{overflow:hidden}
 @media(orientation:portrait){.results{max-height:56dvh}.hk-list{max-height:52dvh}}
 @media(max-height:520px) and (orientation:landscape){.results{max-height:44dvh}.hk-list{max-height:40dvh}.browser{height:auto;min-height:0;position:static}}
+
+/* ===== 五分頁按鈕文字不溢出 v13（與 karaoke.js v29 同步） ===== */
+
+/* ===== 五分頁按鈕文字不溢出 v29：圖示/標籤分行、標籤單行、待唱數字徽章 ===== */
+.ktv-tabs{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:5px;width:100%;max-width:1020px;margin:0 auto;box-sizing:border-box}
+.ktv-tab{position:relative;min-width:0!important;width:100%;box-sizing:border-box;overflow:hidden;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:6px 1px!important;line-height:1.15!important;white-space:nowrap!important}
+.ktv-tab-icon{display:block;font-size:19px;line-height:1;flex:0 0 auto}
+.ktv-tab-label{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(12px,3.5vw,15px);font-weight:800;line-height:1.2;letter-spacing:0}
+.ktv-tab #hkQueueBadge{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#ff4d7e;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;pointer-events:none}
+.ktv-tab #hkQueueBadge[hidden]{display:none!important}
+@media(max-width:380px){.ktv-tabs{gap:3px}.ktv-tab{min-height:52px;padding:5px 0!important;border-radius:10px}.ktv-tab-icon{font-size:17px}.ktv-tab-label{font-size:12px}}
+@media(max-height:520px) and (orientation:landscape){
+ .ktv-tabs{gap:5px;padding:2px 0!important}
+ .ktv-tab{flex-direction:row!important;min-height:40px;padding:4px 6px!important;gap:6px}
+ .ktv-tab-icon{font-size:16px}
+ .ktv-tab-label{font-size:13.5px}
+ .ktv-tab #hkQueueBadge{position:static;flex:0 0 auto}
+}
+@media(min-width:641px) and (orientation:landscape){
+ .ktv-tab{flex-direction:row!important;min-height:48px;gap:7px}
+ .ktv-tab-label{font-size:15px}
+}
+/* 全面檢視：其他按鈕列文字不溢出（直屏/橫屏） */
+.console .duo button,.hk-overlay-tools button,#landscapeBtn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#tabs button,.chips button{white-space:nowrap;min-width:0}
+.ktv-room-actions .hk-btn{white-space:normal;overflow-wrap:anywhere}

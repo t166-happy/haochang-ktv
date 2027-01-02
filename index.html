@@ -14,7 +14,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="好唱KTV">
 <link rel="preload" href="assets/stage.webp" as="image">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header><div class="wrap bar">
@@ -105,7 +105,7 @@
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
 <script type="module" src="app.js?v=16"></script>
-<script type="module" src="karaoke.js?v=28"></script>
+<script type="module" src="karaoke.js?v=29"></script>
 <script src="supabase-ktv.js?v=1"></script>
 <script src="ktv-cloud.js?v=1"></script>
 <script>
@@ -116,7 +116,7 @@ if ("serviceWorker" in navigator) {
   });
   addEventListener("load", async () => {
     try {
-      const reg = await navigator.serviceWorker.register("sw.js?v=28", { updateViaCache: "none" });
+      const reg = await navigator.serviceWorker.register("sw.js?v=29", { updateViaCache: "none" });
       await reg.update();
       setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
       document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
