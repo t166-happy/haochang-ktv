@@ -234,10 +234,11 @@ const CSS = `
 .hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.45));padding:18px 10px 0}
 .hk-pitch-overlay[hidden]{display:none}
 .hk-pitch-overlay canvas{width:100%;height:86px;display:block;opacity:.92}
-.hk-overlay-tools{position:absolute;top:8px;right:8px;z-index:6;display:flex;gap:6px}
-.hk-overlay-tools button{background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;backdrop-filter:blur(4px)}
+.hk-overlay-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.hk-overlay-tools button{background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:3px 9px;font-size:11px;line-height:1.5;min-height:0;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
-.hk-song-overlay{position:absolute;top:44px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
+body.hk-tv .hk-overlay-tools{display:none}
+.hk-song-overlay{position:absolute;top:8px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
 .hk-song-overlay[hidden]{display:none}
 .hk-song-overlay>div{background:linear-gradient(135deg,rgba(0,0,0,.62),rgba(20,12,38,.78));border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(5px);overflow-wrap:anywhere}
 .hk-song-overlay span{color:#ffb340;font-weight:800;margin-right:8px;white-space:nowrap}
@@ -245,7 +246,7 @@ const CSS = `
 .hk-song-overlay .hk-song-next[hidden]{display:none}
 .hk-song-overlay.ending .hk-song-next{animation:hkNextPulse 1s ease-in-out infinite alternate}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
-@media(max-width:640px){.hk-song-overlay{top:42px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
+@media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
 .hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
 .hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
 .hk-next{opacity:.55;margin-top:8px;font-size:.62em}
@@ -358,7 +359,7 @@ const HTML = `
   </div>
   <div class="hk-panel">
     <h3>🎯 音高與節拍 <span class="hk-note">橫線＝目標音高，曲線＝你唱的音高</span></h3>
-    <p class="hk-note">音高橫線已覆蓋顯示在 MV 畫面上（字幕遮罩上方），可用 MV 右上角按鈕開關。</p>
+    <p class="hk-note">音高橫線已覆蓋顯示在 MV 畫面上（字幕遮罩上方），可用播放器下方控制列的小按鈕開關，不遮擋影片。</p>
     <div class="hk-row" style="margin-top:8px">
       <span class="hk-big" id="hkNoteNow">—</span>
       <span id="hkCents" class="hk-note">開啟麥克風後顯示音準偏差（cents）</span>
@@ -1129,7 +1130,12 @@ function buildOverlay() {
   move('.rack [data-go="caption"]', "ktvSettingsTools");
   move('#singBar [data-go="sources"]', "ktvSettingsTools");
   const stage = document.getElementById("stage"), overlays = $("hkOverlays");
-  if (stage && overlays) { [...overlays.children].forEach((el) => stage.appendChild(el)); overlays.remove(); }
+  const overlayTools = overlays?.querySelector(".hk-overlay-tools");
+  if (stage && overlays) { [...overlays.children].forEach((el) => { if (el !== overlayTools) stage.appendChild(el); }); overlays.remove(); }
+  // 字幕遮罩/音高覆蓋開關移到播放器下方控制列，不遮擋影片
+  const controls = document.querySelector(".console .controls");
+  if (overlayTools && controls) controls.after(overlayTools);
+  else if (overlayTools && stage) stage.after(overlayTools);
   bind();
 }
 function openKaraoke() {
