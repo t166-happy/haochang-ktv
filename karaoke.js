@@ -257,9 +257,11 @@ body.hk-tv .hk-overlay-tools{display:none}
 .hk-song-overlay.ending .hk-song-next{animation:none}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
 @media(max-width:640px){.hk-song-overlay{top:6px;right:6px;max-width:70%}.hk-song-overlay>div{padding:5px 10px;font-size:13px}}
-.hk-line{font-weight:800;line-height:1.3;letter-spacing:.02em;word-break:break-all;color:#fff;min-height:1.3em;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.95)) drop-shadow(0 0 2px rgba(0,0,0,.9))}
-.hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
-.hk-next{display:none!important} /* 導唱只顯示一行：藍色逐字覆蓋白字，不顯示下一句 */
+.hk-line{position:relative;font-weight:800;line-height:1.3;letter-spacing:.02em;word-break:break-all;color:#fff;min-height:1.3em;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;padding-top:.22em;box-sizing:border-box;filter:drop-shadow(0 2px 3px rgba(0,0,0,.95)) drop-shadow(0 0 2px rgba(0,0,0,.9))}
+.hk-line .w{color:#fff;background:none}
+/* 導唱圓點：小圓點直接貼在原本白字上（圓心落在字頂），唱到哪移到哪，不另成一行、不與文字分開 */
+.hk-guide-dot{position:absolute;left:0;top:0;width:.34em;height:.34em;min-width:7px;min-height:7px;border-radius:50%;background:#00d4ff;box-shadow:0 0 0 2px rgba(0,0,0,.65),0 0 8px rgba(0,212,255,.95);transform:translate(-50%,-50%);pointer-events:none;z-index:2;will-change:left,top}
+.hk-next{display:none!important} /* 導唱只顯示一行白字＋圓點指示，不顯示下一句 */
 .hk-progress{height:5px;background:#2b2b44;border-radius:3px;margin-top:12px;overflow:hidden}
 .hk-progress i{display:block;height:100%;background:#ffb340;width:0}
 .hk-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
@@ -365,7 +367,8 @@ header .bar{justify-content:center}
 #stage .hk-pitch-overlay{bottom:34px;height:36px}
 .hk-pitch-overlay canvas,#hkPitch{height:36px}
 .hk-lyrics{padding:2px 12px calc(4px + env(safe-area-inset-bottom))}
-.hk-line{font-size:18px;line-height:1.25;min-height:1.25em}
+.hk-line{font-size:18px;line-height:1.25;min-height:1.25em;padding-top:.2em}
+.hk-guide-dot{width:.3em;height:.3em;min-width:6px;min-height:6px}
 .hk-next{display:none!important}
 .hk-song-overlay{top:6px;right:calc(6px + env(safe-area-inset-right));max-width:46%}
 .hk-song-overlay>div{padding:4px 8px;font-size:12.5px}
@@ -570,8 +573,8 @@ const HTML = `
     <label>字體大小 <span id="hkFontVal">24</span>px</label>
     <input type="range" id="hkFont" min="16" max="40" value="24" style="width:100%">
     <div class="hk-row">
-      <label style="flex:1">已唱顏色（藍）<input type="color" id="hkSungColor" value="#00d4ff" style="width:100%"></label>
-      <label style="flex:1">未唱顏色（白）<input type="color" id="hkUnsungColor" value="#ffffff" style="width:100%"></label>
+      <label style="flex:1">導唱圓點顏色<input type="color" id="hkSungColor" value="#00d4ff" style="width:100%"></label>
+      <label style="flex:1">歌詞顏色（白）<input type="color" id="hkUnsungColor" value="#ffffff" style="width:100%"></label>
     </div>
   </div>
   <div class="hk-panel">
@@ -654,7 +657,7 @@ const S = {
   player: null, playerReady: false, pendingVideo: null, pendingPlaylist: null,
   origId: null, backId: null, version: "orig", nowPlaying: null,
   lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1,
-  font: store.get("font", 24), sung: store.get("sung", "#00d4ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱配色：白字，唱到變藍 */
+  font: store.get("font", 24), sung: store.get("sung", "#00d4ff"), unsung: store.get("unsung", "#ffffff"), /* 導唱：白字歌詞，sung=圓點顏色，唱到哪圓點移到哪 */
   audioCtx: null, mediaSrc: null, gains: null, vocalMode: "original",
   micStream: null, micAnalyser: null, micGain: null, pitchBuf: null,
   pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
@@ -663,7 +666,7 @@ const S = {
   library: [], category: "全部", verFilter: "all", queue: store.get("queue", []),
   scoring: null, role: "host", roomCode: null, channel: null,
 };
-// 舊版導唱配色（橘黃/灰紫）自動遷移為白字、唱到變藍
+// 舊版導唱配色（橘黃/灰紫）自動遷移為白字＋亮藍圓點
 if (S.sung === "#ffb340" || S.sung === "#38b6ff") { S.sung = "#00d4ff"; store.set("sung", S.sung); }
 if (S.font === 34) { S.font = 24; store.set("font", S.font); } /* 舊預設 34px 太大遮影片，改適中 24px（手機再依舞台寬度縮放） */
 if (S.unsung === "#8f8cb5") { S.unsung = "#ffffff"; store.set("unsung", S.unsung); }
@@ -942,17 +945,31 @@ function renderLyrics(t, force = false) {
     if (longest > 13) size = Math.max(15, size * 13 / longest);
     lineEl.style.fontSize = Math.round(size) + "px";
     lineEl.classList.remove("hk-next");
-    /* 單行逐字：同一位置白字底，唱到處以藍色漸層覆蓋逐字變藍 */
-    lineEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
+    /* 單行白字歌詞＋小圓點：圓點直接貼在原本文字上，唱到哪個字就移到哪個字，不做藍色覆蓋、不另成一行 */
+    lineEl.style.color = S.unsung || "#ffffff";
+    lineEl.innerHTML = `<span class="hk-guide-dot" id="hkGuideDot" aria-hidden="true"></span>` +
+      (cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || `<span class="w" data-w="0">${esc(cur.text)}</span>`);
+    const dot0 = lineEl.querySelector(".hk-guide-dot");
+    if (dot0) dot0.style.background = S.sung || "#00d4ff";
   }
   const cur = lines[idxEff];
   if (!cur) return;
   const spans = lineEl.querySelectorAll(".w");
-  cur.words.forEach((w, i) => {
-    const p = Math.max(0, Math.min(1, (tt - w.start) / Math.max(0.05, w.end - w.start))) * 100;
-    const el = spans[i]; if (!el) return;
-    el.style.backgroundImage = `linear-gradient(90deg, #00d4ff ${p}%, #ffffff ${p}%)`;
-  });
+  const dot = lineEl.querySelector(".hk-guide-dot");
+  if (dot && spans.length) {
+    /* 找目前唱到的字：圓點圓心落在該字字頂、隨字內進度在字上滑動，與白字貼合不分開 */
+    let wi = 0;
+    for (let i = 0; i < cur.words.length; i++) { if (tt >= cur.words[i].start) wi = i; else break; }
+    const w = cur.words[Math.min(wi, cur.words.length - 1)] || cur;
+    const el = spans[Math.min(wi, spans.length - 1)];
+    if (el) {
+      const p = Math.max(0, Math.min(1, (tt - w.start) / Math.max(0.05, (w.end ?? cur.end) - w.start)));
+      dot.style.background = S.sung || "#00d4ff";
+      dot.style.left = (el.offsetLeft + el.offsetWidth * p) + "px";
+      dot.style.top = el.offsetTop + "px"; /* translate(-50%,-50%) 使圓心正落在白字字頂上 */
+      dot.style.opacity = tt < cur.start ? "0.35" : "1";
+    }
+  }
   const lp = Math.max(0, Math.min(1, (tt - cur.start) / Math.max(0.1, cur.end - cur.start))) * 100;
   const bar = $("hkLineBar"); if (bar) bar.style.width = lp + "%";
 }
@@ -1532,8 +1549,8 @@ function bind() {
   $("hkFont").value = S.font; $("hkFontVal").textContent = S.font;
   $("hkFont").oninput = (e) => { S.font = +e.target.value; store.set("font", S.font); $("hkFontVal").textContent = S.font; renderLyrics(getTime(), true); };
   $("hkSungColor").value = S.sung; $("hkUnsungColor").value = S.unsung;
-  $("hkSungColor").oninput = (e) => { S.sung = e.target.value; store.set("sung", S.sung); };
-  $("hkUnsungColor").oninput = (e) => { S.unsung = e.target.value; store.set("unsung", S.unsung); };
+  $("hkSungColor").oninput = (e) => { S.sung = e.target.value; store.set("sung", S.sung); renderLyrics(getTime(), true); };
+  $("hkUnsungColor").oninput = (e) => { S.unsung = e.target.value; store.set("unsung", S.unsung); renderLyrics(getTime(), true); };
   // 節拍與目標
   $("hkBpm").value = S.bpm;
   $("hkBpm").onchange = (e) => { S.bpm = Math.max(40, Math.min(240, +e.target.value || 90)); store.set("bpm", S.bpm); renderBeatDots(); };
