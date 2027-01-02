@@ -1,5 +1,5 @@
 // Opt-in, temporary rooms. Only messages over a WebRTC data channel, no media.
-export function lobby({ $, h, btn, box, say, show, close, view, dispatch, changed }) {
+export function lobby({ $, h, btn, box, say, show, close, view, dispatch, changed, inCatalogue }) {
   let peer = null,
     link = null,
     role = '',
@@ -254,7 +254,7 @@ export function lobby({ $, h, btn, box, say, show, close, view, dispatch, change
   function send(a, v) {
     if (!link?.open) return say('尚未連線')
     if (a === 'queue' && current?.lock) return say('房主暫停點歌')
-    if (a === 'queue' && !/^[123]\d{2}$/.test(v)) return say('來賓請選內建歌庫')
+    if (a === 'queue' && !inCatalogue(v)) return say('來賓請選內建歌庫')
     if (!current?.control && !['queue', 'cheer'].includes(a)) return say('目前由房主控制播放')
     sendTo(link, { a, v })
     if (a === 'queue') say('點歌已送出')

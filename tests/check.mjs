@@ -7,10 +7,22 @@ import { songs, presets } from '../data.js'
 import { align, extractID, parseText, newSong, h } from '../core.js'
 
 test('The built-in catalogue includes original and backing videos', () => {
-  assert.equal(songs.length, 80)
-  assert.equal(new Set(songs.map((x) => x.id)).size, 80)
-  assert.equal(new Set(songs.flatMap((x) => x.v).filter(Boolean)).size, 198)
+  assert.equal(songs.length, 327)
+  assert.equal(new Set(songs.map((x) => x.id)).size, songs.length)
+  assert.equal(new Set(songs.map((x) => x.title)).size, songs.length)
+  const videos = songs.flatMap((x) => x.v).filter(Boolean)
+  assert.equal(videos.length, 692)
+  assert.equal(new Set(videos).size, videos.length)
+  const fresh = songs.filter((s) => s.fresh)
+  assert.equal(fresh.length, 247)
+  for (const [category, total, added] of [['國語經典', 218, 178], ['台語金曲', 67, 45], ['男女對唱', 42, 24]]) {
+    assert.equal(songs.filter((s) => s.category === category).length, total)
+    assert.equal(fresh.filter((s) => s.category === category).length, added)
+  }
   for (const song of songs) {
+    assert.match(song.id, /^[1-9]\d{2}$/)
+    assert.ok(song.title && song.artist && song.zy)
+    assert.ok(Number.isInteger(song.art) && song.art >= 0 && song.art < 16)
     assert.ok(extractID(song.v[0]) && extractID(song.v[1]))
     assert.notEqual(song.v[0], song.v[1])
   }

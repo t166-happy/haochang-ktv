@@ -1,4 +1,4 @@
-import { songs, presets } from './data.js'
+import { songs, presets } from './data.js?v=3'
 import {
   clean,
   h,
@@ -13,7 +13,7 @@ import {
   saveKey,
 } from './core.js'
 import { studio } from './sound.js'
-import { lobby } from './room.js'
+import { lobby } from './room.js?v=3'
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)]
 const icon = (n) => `<svg class="i" aria-hidden="true"><use href="assets/icons.svg#${n}"></use></svg>`
@@ -96,15 +96,19 @@ const state = {
   counts: loadKey('counts', {}),
 }
 const store = (...keys) => keys.forEach((k) => put(k, state[k]))
+const builtIn = new Map(songs.map((s) => [s.id, s]))
+const inCatalogue = (id) => builtIn.has(id)
 function all() {
   return [...state.extra, ...songs.map((s) => state.edit[s.id] || s)]
 }
 function song(id) {
-  return state.extra.find((t) => t.id === id) || state.edit[id] || songs.find((s) => s.id === id)
+  return state.extra.find((t) => t.id === id) || state.edit[id] || builtIn.get(id)
 }
 const byVideo = (id) => id && all().find((s) => s.v.includes(id))
 const recent = loadKey('where', null)
-let now = song(recent?.id) || songs[0],
+let freshOnly = new URLSearchParams(location.search).get('list') === 'new'
+const firstNew = songs.find((s) => s.fresh)
+let now = (freshOnly && song(firstNew?.id)) || song(recent?.id) || songs[0],
   localURL = '',
   idx = opts.mode === 'tv' ? 0 : 1,
   started = false,
@@ -142,7 +146,7 @@ const room = lobby({
   ...preset,
   dispatch: remoteAction,
   changed: renderRoom,
-  selectTab: () => setTab('all'),
+  inCatalogue,
 })
 const isGuest = () => room.guest()
 function asRange(e) {
@@ -165,7 +169,16 @@ function toggleHeart(id) {
   updatePlayer()
   say(heart(id) ? '已加入收藏' : '已移出收藏')
 }
+function setFresh(active) {
+  if (freshOnly === active) return
+  freshOnly = active
+  const url = new URL(location.href)
+  if (active) url.searchParams.set('list', 'new')
+  else url.searchParams.delete('list')
+  history.replaceState(history.state, '', url)
+}
 function setTab(t) {
+  setFresh(false)
   tab = t
   cat = '全部'
   $('#q').value = ''
@@ -190,6 +203,7 @@ function getList() {
         index: i,
       }))
       .filter((s) => s.id)
+  if (tab === 'all' && freshOnly) source = source.filter((s) => builtIn.get(s.id)?.fresh)
   if (cat === '自選') source = source.filter((t) => t.id.startsWith('u'))
   else if (cat !== '全部') source = source.filter((t) => t.category === cat)
   if (value) {
@@ -246,6 +260,11 @@ function renderList() {
       : tab === 'recent' && arr.length
         ? btn('clearHistory', '清除紀錄', 'Trash2')
         : ''
+  if (tab === 'all' && firstNew) {
+    const tools = $('#listTools')
+    tools.insertAdjacentHTML('afterbegin', btn('fresh', '新收錄', freshOnly ? 'Check' : 'Sparkles', 'fresh'))
+    tools.firstElementChild.setAttribute('aria-pressed', freshOnly)
+  }
   const empty = (ic, t, action) => `<div class="empty">${icon(ic)}<strong>${h(t)}</strong>${action}</div>`
   let html = arr
     .map((s) => {
@@ -271,9 +290,11 @@ function renderList() {
         ? empty(
             'Search',
             '沒有符合的歌曲',
-            guest
-              ? btn('browse', '回到歌庫')
-              : `${btn('add', extractID(q) ? '加入此影片' : '貼上 YouTube 連結', 'Plus', 'solid')}${link(searchURL(q + ' 伴奏 KTV'), '在 YouTube 找伴奏')}`,
+            freshOnly || cat !== '全部'
+              ? btn('searchAll', '搜尋全部歌曲', 'Search', 'solid')
+              : guest
+                ? btn('browse', '回到歌庫')
+                : `${btn('add', extractID(q) ? '加入此影片' : '貼上 YouTube 連結', 'Plus', 'solid')}${link(searchURL(q + ' 伴奏 KTV'), '在 YouTube 找伴奏')}`,
           )
         : empty(
             tab === 'favs' ? 'Heart' : 'History',
@@ -1382,7 +1403,7 @@ function remoteAction(a, v, person) {
     $('#mobilePlay').hidden = true
     return
   }
-  if (a === 'queue' && songs.some((s) => s.id === v)) return enqueue(v, false, person)
+  if (a === 'queue' && inCatalogue(v)) return enqueue(v, false, person)
   if (a === 'cheer') return say(person + ' 給你掌聲 👏👏👏')
   if (a === 'vol+' || a === 'vol-') return setVol(opts.volume + (a === 'vol+' ? 5 : -5), false)
   if (a === 'echo+' || a === 'echo-') return music.adjust(a === 'echo+' ? 2 : -2)
@@ -1567,7 +1588,22 @@ function act(a, id = '', target) {
     case 'heart':
       toggleHeart(id)
       break
+    case 'searchAll':
+      tab = 'all'
+      cat = '全部'
+      setFresh(false)
+      $('#list').scrollTop = 0
+      renderList()
+      break
+    case 'fresh':
+      if (cat === '自選') cat = '全部'
+      setFresh(!freshOnly)
+      $('#list').scrollTop = 0
+      renderList()
+      $('[data-go="fresh"]').focus({ preventScroll: true })
+      break
     case 'cat':
+      if (id === '自選' || id === '全部') setFresh(false)
       cat = id
       $('#list').scrollTop = 0
       renderList()
