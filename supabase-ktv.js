@@ -2,7 +2,7 @@
 // 使用 publishable/anon key（公開可用，RLS 保護），不使用 service role。
 window.HAOCHANG_SUPABASE = window.HAOCHANG_SUPABASE || {
   url: "https://axgkiqfosksffqgqosur.supabase.co",
-  anonKey: "" // 填入 publishable key 後啟用；空白時網站維持本機模式
+  anonKey: "sb_publishable_iDaZyBFWDa4abT_4hV0LVA_qdsxjdrZ" // 填入 publishable key 後啟用；空白時網站維持本機模式
 };
 (function(){
   const cfg = window.HAOCHANG_SUPABASE;
