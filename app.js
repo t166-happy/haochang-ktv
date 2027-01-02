@@ -122,6 +122,9 @@ let now = song(requestId) || (freshOnly && song(firstNew?.id)) || song(recent?.i
   catArtist = '全部歌手',
   verFilter = 'all',
   muted = false,
+  playerMuted = false,
+  warnedMuted = false,
+  lastGesture = 0,
   undo = null,
   historyStack = [],
   qname = '',
@@ -459,7 +462,7 @@ function updatePlayer() {
   $('#play').setAttribute('aria-label', playing ? '暫停' : '播放')
   $('#volume').value = muted ? 0 : opts.volume
   asRange($('#volume'))
-  $('#mute').innerHTML = icon(muted || !opts.volume ? 'VolumeX' : 'Volume2')
+  $('#mute').innerHTML = icon(muted || playerMuted || !opts.volume ? 'VolumeX' : 'Volume2')
   document.body.classList.toggle('running', playing)
   document.body.classList.toggle('tv', opts.tv)
   document.body.classList.toggle('contrast', opts.contrast)
@@ -513,6 +516,8 @@ function resetStall() {
   stallLastMove = Date.now()
 }
 const local = $('#local')
+addEventListener('pointerdown', () => (lastGesture = Date.now()), true)
+addEventListener('keydown', () => (lastGesture = Date.now()), true)
 function getAPI() {
   if (window.YT?.Player) return Promise.resolve()
   if (apiPromise) return apiPromise
@@ -587,16 +592,71 @@ function seek(t) {
 function setVol(v = opts.volume, m = muted) {
   opts.volume = clamp(v, 0, 100)
   muted = m
+  playerMuted = muted
   saveOpts()
-  if (ready) {
-    player.setVolume(opts.volume)
-    if (muted) player.mute()
-    else player.unMute()
+  if (ready && player) {
+    try {
+      player.setVolume(opts.volume)
+      if (muted) player.mute()
+      else player.unMute()
+    } catch {}
+  }
+  if (now.local) {
+    local.muted = muted
+    local.volume = opts.volume / 100
   }
   music.volume(muted ? 0 : opts.volume / 100)
   $('#volume').value = muted ? 0 : opts.volume
   asRange($('#volume'))
-  $('#mute').innerHTML = icon(muted || !opts.volume ? 'VolumeX' : 'Volume2')
+  $('#mute').innerHTML = icon(muted || playerMuted || !opts.volume ? 'VolumeX' : 'Volume2')
+}
+// 確保播放器真的有聲音：瀏覽器可能靜音自動播放、切歌/緩衝重連後也可能回到靜音，
+// 只在 onReady 取消靜音不夠，每次開始播放都要再確認（使用者操作時呼叫最有效）
+function ensureAudible() {
+  if (muted) return
+  if (!opts.volume) opts.volume = 80
+  if (now.local) {
+    local.muted = false
+    local.volume = opts.volume / 100
+  } else if (ready && player) {
+    try {
+      // 無使用者操作時強行取消靜音可能被瀏覽器暫停影片；此時保留靜音並提示點喇叭
+      if (player.isMuted?.() && Date.now() - lastGesture > 1500) {
+        player.setVolume(opts.volume)
+        playerMuted = true
+        $('#mute').innerHTML = icon('VolumeX')
+        return
+      }
+      player.unMute()
+      player.setVolume(opts.volume)
+    } catch {}
+  }
+  playerMuted = false
+  music.volume(opts.volume / 100)
+  $('#volume').value = opts.volume
+  asRange($('#volume'))
+  $('#mute').innerHTML = icon('Volume2')
+}
+// 偵測播放器被瀏覽器/YouTube 介面靜音（App 圖示與實際狀態不一致時同步並提示）
+function checkMuted() {
+  if (now.local || !ready || !player || muted) return
+  try {
+    const m = player.isMuted?.()
+    const v = player.getVolume?.()
+    if (m || v === 0) {
+      if (!playerMuted) {
+        playerMuted = true
+        $('#mute').innerHTML = icon('VolumeX')
+        if (!warnedMuted) {
+          warnedMuted = true
+          say('影片目前是靜音，點喇叭圖示開啟聲音。', 4200)
+        }
+      }
+    } else if (playerMuted) {
+      playerMuted = false
+      $('#mute').innerHTML = icon('Volume2')
+    }
+  } catch {}
 }
 function pauseSong() {
   clearTimeout(endTimer)
@@ -649,6 +709,7 @@ async function load(start = 0, auto = true, manual = false) {
   started = true
   playing = false
   wantPlay = auto
+  warnedMuted = false
   resetStall()
   lastPlay = start
   if (subTag !== sid()) showSubFile()
@@ -691,12 +752,15 @@ async function load(start = 0, auto = true, manual = false) {
     // 同一支影片已在緩衝/播放且位置相近時不要重載，重載只會讓轉圈重來
     if (ready && auto && player.getVideoData?.()?.video_id === id && Math.abs(pos() - start) < 2) {
       wantPlay = true
+      ensureAudible()
       player.playVideo()
       return
     }
     if (ready) {
-      if (auto) player.loadVideoById(params)
-      else player.cueVideoById(params)
+      if (auto) {
+        player.loadVideoById(params)
+        ensureAudible()
+      } else player.cueVideoById(params)
       ytWait = setTimeout(() => {
         if (token === req && !playing && auto) say('若瀏覽器暫停自動播放，請按影片中的播放鍵。')
       }, 6500)
@@ -746,7 +810,10 @@ async function load(start = 0, auto = true, manual = false) {
           const actual = player.getVideoData?.()?.video_id
           if (actual && actual !== videoID()) return
           playerState = e.data
-          if (e.data === 1) played()
+          if (e.data === 1) {
+            played()
+            setTimeout(checkMuted, 600)
+          }
           if (e.data === 3) {
             // 緩衝中：保留 wantPlay，由看門狗逾時救援，不要當成暫停
             playing = false
@@ -795,6 +862,7 @@ function playPause() {
   if (!started) return load(0)
   if (now.local) {
     if (local.paused) {
+      ensureAudible()
       music.resume()
       local.play().catch(() => warn('請直接按影片播放鍵'))
     } else local.pause()
@@ -803,10 +871,14 @@ function playPause() {
     say('正在連接 YouTube…')
   } else if (playerState === 3) {
     wantPlay = true
+    ensureAudible()
     player.playVideo()
     say('緩衝中，請稍候…')
   } else if (playing) player.pauseVideo()
-  else player.playVideo()
+  else {
+    ensureAudible()
+    player.playVideo()
+  }
 }
 local.onplay = () => {
   if (now.local) played()
@@ -1413,10 +1485,12 @@ setInterval(() => {
       try {
         if (stallRetries === 1) {
           player.setPlaybackQuality?.('medium')
+          ensureAudible()
           player.playVideo()
           say('緩衝較久，已降低畫質繼續播放…')
         } else if (stallRetries === 2) {
           player.loadVideoById({ videoId: videoID(), startSeconds: Math.max(0, t), suggestedQuality: 'small' })
+          ensureAudible()
           say('重新連接 YouTube 播放…')
         } else {
           wantPlay = false
@@ -1425,6 +1499,7 @@ setInterval(() => {
       } catch {}
     }
   }
+  if (playing) checkMuted()
   updateSongOverlay()
   if (playing && t > 0) lastPlay = t
   if ($('#syncTime')) $('#syncTime').textContent = time(t)
@@ -1472,7 +1547,7 @@ $('#brand').onclick = (e) => {
 }
 window.addEventListener('resize', scrollCheck)
 window.addEventListener('online', () => {
-  if (wantPlay && ready && !now.local && playerState === 3) try { player.playVideo() } catch {}
+  if (wantPlay && ready && !now.local && playerState === 3) try { ensureAudible(); player.playVideo() } catch {}
 })
 window.addEventListener('pagehide', () => {
   music.panic(true)
@@ -2091,7 +2166,10 @@ function act(a, id = '', target) {
       fullscreen(true)
       break
     case 'mute':
-      setVol(opts.volume || 80, opts.volume ? !muted : false)
+      if (playerMuted && !muted) {
+        ensureAudible()
+        say('聲音已開啟。')
+      } else setVol(opts.volume || 80, opts.volume ? !muted : false)
       break
     case 'tv':
       opts.tv = !opts.tv

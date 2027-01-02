@@ -344,8 +344,8 @@ body.hk-phone main .browser,body.hk-phone main .left{display:none!important}
 .ktv-tab{min-width:0;font-size:12.5px;padding:8px 1px;border-radius:10px}
 .console .controls{flex-wrap:wrap;justify-content:center;row-gap:8px;padding:8px 4px;min-height:0}
 .console .transport{order:1}
-.console .sound{order:2;width:auto}
-.console .sound input{display:none}
+.console .sound{order:2;width:auto;align-items:center}
+.console .sound input{display:block;width:64px;flex:0 0 64px}
 .console .duo{order:3;flex:1 1 100%;justify-content:center;box-sizing:border-box}
 .console .duo button{flex:1 1 0;min-width:0;padding:0 6px;font-size:14px}
 #landscapeBtn{order:4}
@@ -373,6 +373,7 @@ header .bar{justify-content:center}
 .hk-song-overlay{top:6px;right:calc(6px + env(safe-area-inset-right));max-width:46%}
 .hk-song-overlay>div{padding:4px 8px;font-size:12.5px}
 .console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
+.console .sound input{display:none}
 .hk-overlay-tools{padding-bottom:4px}
 }
 
