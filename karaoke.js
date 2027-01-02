@@ -229,20 +229,20 @@ const CSS = `
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
-.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.55) 35%,rgba(0,0,0,.82));padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 2px #000}
+.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.10) 45%,rgba(0,0,0,.24));padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
 .hk-lyrics[hidden]{display:none}
-.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:linear-gradient(180deg,transparent,rgba(0,0,0,.45));padding:18px 10px 0}
+.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:transparent;padding:0 10px}
 .hk-pitch-overlay[hidden]{display:none}
-.hk-pitch-overlay canvas{width:100%;height:86px;display:block;opacity:.92}
+.hk-pitch-overlay canvas{width:100%;height:86px;display:block;background:transparent;border:0}
 .hk-overlay-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
 .hk-overlay-tools button{background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:3px 9px;font-size:11px;line-height:1.5;min-height:0;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 body.hk-tv .hk-overlay-tools{display:none}
 .hk-song-overlay{position:absolute;top:8px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
 .hk-song-overlay[hidden]{display:none}
-.hk-song-overlay>div{background:linear-gradient(135deg,rgba(0,0,0,.62),rgba(20,12,38,.78));border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:0 4px 18px rgba(0,0,0,.45);backdrop-filter:blur(5px);overflow-wrap:anywhere}
+.hk-song-overlay>div{background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:none;overflow-wrap:anywhere}
 .hk-song-overlay span{color:#ffb340;font-weight:800;margin-right:8px;white-space:nowrap}
-.hk-song-overlay .hk-song-next{border-color:#ffb340;background:linear-gradient(135deg,rgba(90,45,0,.78),rgba(20,12,38,.85))}
+.hk-song-overlay .hk-song-next{border-color:rgba(255,179,64,.55);background:rgba(90,45,0,.30)}
 .hk-song-overlay .hk-song-next[hidden]{display:none}
 .hk-song-overlay.ending .hk-song-next{animation:hkNextPulse 1s ease-in-out infinite alternate}
 @keyframes hkNextPulse{from{box-shadow:0 4px 18px rgba(0,0,0,.45)}to{box-shadow:0 0 22px rgba(255,179,64,.85)}}
@@ -268,7 +268,7 @@ body.hk-tv .hk-overlay-tools{display:none}
 .hk-dot{width:20px;height:20px;border-radius:50%;background:#2b2b44;transition:transform .08s,background .08s}
 .hk-dot.on{background:#ffb340;transform:scale(1.35)}
 .hk-dot.bar{background:#3a3a5c}.hk-dot.bar.on{background:#ff5d8f}
-#hkPitch{width:100%;height:190px;background:#0a0a14;border:1px solid #2b2b44;border-radius:12px;display:block}
+#hkPitch{width:100%;height:190px;background:transparent;border:0;display:block}
 .hk-big{font-size:30px;font-weight:800}
 .hk-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .hk-song{display:flex;gap:8px;align-items:center;background:#0d0d16;border:1px solid #2b2b44;border-radius:10px;padding:8px 10px}
@@ -839,10 +839,13 @@ function drawPitch(now, cur) {
   const y = (m) => H - ((m - lo) / (hi - lo)) * H;
   // 半音格線 + C 音標籤
   c.font = "10px system-ui";
+  c.lineWidth = 1;
   for (let m = lo; m <= hi; m++) {
-    c.strokeStyle = m % 12 === 0 ? "#3a3a5c" : "#1c1c30";
+    if (m % 12 !== 0) continue; // 只畫 C 音淡線，透明覆蓋不蓋影片
+    c.strokeStyle = "rgba(255,255,255,.20)";
     c.beginPath(); c.moveTo(0, y(m)); c.lineTo(W, y(m)); c.stroke();
-    if (m % 12 === 0) { c.fillStyle = "#8f8cb5"; c.fillText(midiToName(m), 4, y(m) - 3); }
+    c.fillStyle = "rgba(255,255,255,.75)"; c.shadowColor = "#000"; c.shadowBlur = 3;
+    c.fillText(midiToName(m), 4, y(m) - 3); c.shadowBlur = 0;
   }
   // 目標音高橫線（旋律段落或參考音）＋ ±50 cents 容許帶
   const mode = $("hkTargetMode").value;
@@ -852,14 +855,11 @@ function drawPitch(now, cur) {
     for (const n of S.melody.notes) {
       const a = start + n.startBeat * 60 / S.bpm, b = start + (n.startBeat + n.beats) * 60 / S.bpm;
       if (b < t0 || a > t0 + win) continue;
-      c.fillStyle = "rgba(255,179,64,.14)";
-      c.fillRect(x(Math.max(a, t0)), y(n.midi + 0.5), x(Math.min(b, t0 + win)) - x(Math.max(a, t0)), y(n.midi - 0.5) - y(n.midi + 0.5));
       c.strokeStyle = "#ffb340"; c.lineWidth = 4;
       c.beginPath(); c.moveTo(x(Math.max(a, t0)), y(n.midi)); c.lineTo(x(Math.min(b, t0 + win)), y(n.midi)); c.stroke();
       c.fillStyle = "#ffb340"; c.fillText(n.label, x(Math.max(a, t0)) + 3, y(n.midi) - 7);
     }
   } else if (mode === "reference" && target != null) {
-    c.fillStyle = "rgba(255,179,64,.14)"; c.fillRect(0, y(target + 0.5), W, y(target - 0.5) - y(target + 0.5));
     c.strokeStyle = "#ffb340"; c.lineWidth = 4;
     c.beginPath(); c.moveTo(0, y(target)); c.lineTo(W, y(target)); c.stroke();
   }
