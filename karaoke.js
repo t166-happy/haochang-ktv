@@ -3,7 +3,7 @@
 // ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
 // 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
 // 說明與限制見 KARAOKE.md。
-import { KTV_SONGS, categoryOrder } from "./songs.js?v=2";
+import { KTV_SONGS, categoryOrder } from "./songs.js?v=3";
 
 /* ================= 純函式（可單元測試） ================= */
 
@@ -634,7 +634,7 @@ async function buildLibrary() {
     if (seen.has(key)) return false;
     seen.add(key); return true;
   });
-  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（統一曲庫 ${KTV_SONGS.length}：原327＋官方MV13＋精選歌單7，已去重；我的新增 ${mine.length}）`;
+  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（統一曲庫 ${KTV_SONGS.length}：原327＋官方MV13，已去重；只收官方版，素人自彈自唱已移除；我的新增 ${mine.length}）`;
   renderCats(); renderSongs();
 }
 function categories() {
