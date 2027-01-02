@@ -507,11 +507,18 @@ let player = null,
   stallLastMove = 0
 // 網速慢或省流量時主動降畫質，避免 YouTube 一直轉圈緩衝
 function suggestedQuality() {
+  // v40 緩衝根源：iPhone Safari/PWA 沒有 navigator.connection，舊版回傳
+  // undefined，嵌入播放器依 Retina 舞台尺寸用高畫質（1080p）播，手機
+  // 頻寬/CPU 跟不上就一直轉圈；YouTube App 有自適應畫質所以沒事。
+  // 改為永遠給畫質上限：手機/小螢幕 480p、桌面/TV 720p，KTV 看 MV 足夠。
   const c = navigator.connection
-  if (!c) return undefined
-  if (c.saveData || /(^|-)2g$/.test(c.effectiveType || '')) return 'small'
-  if (c.effectiveType === '3g') return 'medium'
-  return undefined
+  if (c?.saveData || /(^|-)2g$/.test(c?.effectiveType || '')) return 'small'
+  if (c?.effectiveType === '3g') return 'medium'
+  const smallScreen = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches
+  return smallScreen ? 'large' : 'hd720'
+}
+function applyQuality(q = suggestedQuality()) {
+  try { player?.setPlaybackQuality?.(q) } catch {}
 }
 function resetStall() {
   stallRetries = 0
@@ -794,7 +801,7 @@ async function load(start = 0, auto = true, manual = false) {
   if (!id) return warn('沒有這個版本，請重新挑選。')
   try {
     const quality = suggestedQuality()
-    const params = { videoId: id, startSeconds: Math.max(0, start), ...(quality ? { suggestedQuality: quality } : {}) }
+    const params = { videoId: id, startSeconds: Math.max(0, start), suggestedQuality: quality }
     // 同一支影片已在緩衝/播放且位置相近時不要重載，重載只會讓轉圈重來
     if (ready && auto && player.getVideoData?.()?.video_id === id && Math.abs(pos() - start) < 2) {
       wantPlay = true
@@ -834,6 +841,8 @@ async function load(start = 0, auto = true, manual = false) {
         autoplay: 0,
         fs: 1,
         cc_lang_pref: 'zh-Hant',
+        hl: 'zh-TW',
+        vq: suggestedQuality(),
         ...(opts.cc ? { cc_load_policy: 1 } : {}),
         start: Math.floor(start),
       },
@@ -844,8 +853,7 @@ async function load(start = 0, auto = true, manual = false) {
           clearProblem()
           setVol()
           // playerVars.start 已指定起點，再 seekTo 會丟棄已緩衝內容造成轉圈，故不重複 seek
-          const q = suggestedQuality()
-          if (q) try { player.setPlaybackQuality(q) } catch {}
+          applyQuality()
           if (wantPlay) { player.playVideo(); scheduleAudible() }
           else if (start > 0) player.pauseVideo()
           if (wantPlay)
@@ -859,12 +867,14 @@ async function load(start = 0, auto = true, manual = false) {
           if (actual && actual !== videoID()) return
           playerState = e.data
           if (e.data === 1) {
+            applyQuality()
             played()
             scheduleAudible()
             setTimeout(checkMuted, 600)
           }
           if (e.data === 3) {
             // 緩衝中：保留 wantPlay，由看門狗逾時救援，不要當成暫停
+            applyQuality(stallRetries ? 'small' : suggestedQuality())
             playing = false
             if (!stallLastMove) stallLastMove = Date.now()
             scheduleAudible()
@@ -1526,26 +1536,41 @@ document.addEventListener('keydown', (e) => {
     act(a)
   }
 })
-let lastSaved = 0
+let lastSaved = 0, lastMuteCheck = 0
 setInterval(() => {
   if (!started || isGuest() || curError) return
   const t = pos()
   // 緩衝看門狗：想播放但進度 8 秒沒前進（轉圈）時自動救援
   if (!now.local && ready && wantPlay && !document.hidden) {
-    if (Math.abs(t - stallLastT) > 0.05) {
+    // 進度前進超過 1 秒才算真的在播；微爬（緩衝中時間慢慢跳）也算卡住
+    if (t - stallLastT > 1 || t < stallLastT - 1) {
       stallLastT = t
       stallLastMove = Date.now()
-    } else if (stallLastMove && Date.now() - stallLastMove > 8000 && (playerState === 3 || playing)) {
+      if (playing) stallRetries = 0
+    } else if (stallLastMove && Date.now() - stallLastMove > 5000 && (playerState === 3 || playing)) {
       stallRetries++
       stallLastMove = Date.now()
+      stallLastT = t
       try {
         if (stallRetries === 1) {
-          player.setPlaybackQuality?.('medium')
+          // 先降畫質＋續播，不重載（重載會丟棄已緩衝內容、轉圈重來）
+          applyQuality('small')
           ensureAudible()
           player.playVideo()
           scheduleAudible()
           say('緩衝較久，已降低畫質繼續播放…')
         } else if (stallRetries === 2) {
+          // 短暫停讓緩衝追上，再以低畫質續播
+          player.pauseVideo()
+          say('緩衝追趕中，馬上繼續…')
+          setTimeout(() => {
+            if (!wantPlay || now.local || !ready) return
+            applyQuality('small')
+            ensureAudible()
+            player.playVideo()
+            scheduleAudible()
+          }, 1200)
+        } else if (stallRetries === 3) {
           player.loadVideoById({ videoId: videoID(), startSeconds: Math.max(0, t), suggestedQuality: 'small' })
           ensureAudible()
           scheduleAudible()
@@ -1557,7 +1582,7 @@ setInterval(() => {
       } catch {}
     }
   }
-  if (playing) checkMuted()
+  if (playing && Date.now() - lastMuteCheck > 1000) { lastMuteCheck = Date.now(); checkMuted() }
   updateSongOverlay()
   if (playing && t > 0) lastPlay = t
   if ($('#syncTime')) $('#syncTime').textContent = time(t)
@@ -1587,7 +1612,7 @@ setInterval(() => {
     $('#lyrics div').textContent = line && (!line.end || line.end > at) ? line.text : '♪'
     $('#lyrics small').textContent = subs[l]?.text || ''
   }
-}, 180)
+}, 250)
 if (recent && recent.id === now.id && recent.t > 5 && opts.mode !== 'tv') {
   $('#ready').textContent = '上次唱到 ' + time(recent.t)
   const b = document.createElement('button')

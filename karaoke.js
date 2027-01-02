@@ -1209,6 +1209,21 @@ async function autoFetchLyrics(song, force = false) {
   if (!song?.title) return;
   const key = "autoLrc3-" + (song.videoId || song.backingId || song.title + "|" + (song.artist || ""));
   const token = ++autoLrcToken;
+  // v40 緩衝修復：切歌瞬間影片正緩衝，歌詞三來源並行搜尋＋翻譯會搶
+  // 手機頻寬讓影片更卡。快取歌詞立刻套用；需連網搜尋時延後 6 秒，
+  // 等影片先播順再找歌詞（手動按自動找歌詞 force 時不延後）。
+  if (!force) {
+    const cached0 = store.get(key, null);
+    if (cached0?.lrc) {
+      S.currentLrc = cached0.lrc; S.currentLrcSource = cached0.source || "";
+      applyLrc(cached0.lrc);
+      const ta0 = $("hkLrcText"); if (ta0) ta0.value = cached0.lrc;
+      if (info) info.textContent = `✅ 已自動匯入歌詞（快取・繁體中文・${cached0.source || "公開歌詞來源"}）：${song.title}`;
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 6000));
+    if (token !== autoLrcToken) return;
+  }
   // 優先引用資料庫中已調整秒數的歌詞（存入時已是 Google 翻譯繁體中文）
   const dbRow = await loadLyricsFromDb(song);
   if (token !== autoLrcToken) return;
@@ -1884,9 +1899,11 @@ function setRole(role, code) {
 }
 
 /* ================= 主迴圈 ================= */
-let lastPitchAt = 0;
+let lastPitchAt = 0, lastLoopAt = 0;
 function loop(ts) {
   if (!S.open) return;
+  if (ts - lastLoopAt < 50) { requestAnimationFrame(loop); return; } // 約 20fps，減少主執行緒負載避免影片卡頓
+  lastLoopAt = ts;
   const curMain = window.KTV_MAIN?.current?.();
   if (curMain && curMain.started && (S._mainId !== curMain.id || S._mainVer !== curMain.version)) {
     const changedSong = S._mainId !== curMain.id;
@@ -1914,7 +1931,7 @@ function loop(ts) {
     if (S.scoring) sampleScoring(t, cur);
     S._cur = cur;
   }
-  drawPitch(t, S._cur);
+  if (S.micStream || S.scoring || !$("hkPitchOverlay")?.hidden) drawPitch(t, S._cur);
   requestAnimationFrame(loop);
 }
 
