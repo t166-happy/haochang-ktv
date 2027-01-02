@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { songs, presets } from '../data.js'
+import { capture } from '../takes.js'
 import { align, extractID, parseText, newSong, h } from '../core.js'
 
 test('The built-in catalogue includes original and backing videos', () => {
@@ -15,7 +16,11 @@ test('The built-in catalogue includes original and backing videos', () => {
   assert.equal(new Set(videos).size, videos.length)
   const fresh = songs.filter((s) => s.fresh)
   assert.equal(fresh.length, 247)
-  for (const [category, total, added] of [['國語經典', 218, 178], ['台語金曲', 67, 45], ['男女對唱', 42, 24]]) {
+  for (const [category, total, added] of [
+    ['國語經典', 218, 178],
+    ['台語金曲', 67, 45],
+    ['男女對唱', 42, 24],
+  ]) {
     assert.equal(songs.filter((s) => s.category === category).length, total)
     assert.equal(fresh.filter((s) => s.category === category).length, added)
   }
@@ -55,6 +60,83 @@ test('Switch source and return at the corresponding section', () => {
   assert.equal(align(8, [[12, 17]], 0, 1), 13)
   assert.equal(align(1, [], 0, 1, -2), 0)
   assert.equal(align(33, [[12, null]], 0, 1), 33)
+})
+test('Record processed vocals independently of monitoring and mix only an explicitly supplied file bus', () => {
+  const previous = globalThis.MediaRecorder
+  let stopped
+  class Node {
+    outputs = new Set()
+    connect(dest) {
+      this.outputs.add(dest)
+      return dest
+    }
+    disconnect(dest) {
+      if (dest) this.outputs.delete(dest)
+      else this.outputs.clear()
+    }
+  }
+  globalThis.MediaRecorder = class {
+    constructor(stream) {
+      assert.equal(stream, dest.stream)
+    }
+    start() {
+      this.state = 'recording'
+    }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable({ data: new Blob(['audio'], { type: 'audio/webm' }) })
+      this.onstop()
+    }
+  }
+  const dest = new Node(),
+    delay = new Node()
+  delay.delayTime = {}
+  dest.stream = {
+    getTracks: () => [
+      {
+        stop() {
+          stopped = true
+        },
+      },
+    ],
+  }
+  try {
+    for (const mixed of [false, true]) {
+      const voice = new Node(),
+        backing = new Node(),
+        speaker = new Node(),
+        safe = new Node()
+      const ctx = { currentTime: 1, createDelay: () => delay, createMediaStreamDestination: () => dest }
+      voice.connect(speaker)
+      backing.connect(speaker)
+      stopped = false
+      let result
+      const rec = capture({
+        ctx,
+        voice,
+        backing: mixed ? backing : null,
+        limiter: () => safe,
+        offset: 125,
+        complete: (value) => (result = value),
+      })
+      assert.ok(voice.outputs.has(safe))
+      assert.equal(backing.outputs.has(delay), mixed)
+      assert.ok(safe.outputs.has(dest))
+      assert.equal(delay.delayTime.value, 0.125)
+      ctx.currentTime += 45
+      assert.equal(rec.seconds(), 45)
+      rec.stop()
+      assert.ok(stopped)
+      assert.equal(result.blob.size, 5)
+      assert.equal(result.elapsed, 45)
+      assert.deepEqual([...voice.outputs], [speaker])
+      assert.deepEqual([...backing.outputs], [speaker])
+      assert.equal(safe.outputs.size + delay.outputs.size, 0)
+    }
+  } finally {
+    if (previous) globalThis.MediaRecorder = previous
+    else delete globalThis.MediaRecorder
+  }
 })
 test('Subtitle clocks', () => {
   assert.deepEqual(

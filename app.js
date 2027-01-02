@@ -12,7 +12,7 @@ import {
   loadKey,
   saveKey,
 } from './core.js'
-import { studio } from './sound.js'
+import { studio } from './sound.js?v=5'
 import { lobby } from './room.js?v=3'
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)]
@@ -43,6 +43,7 @@ function say(text, duration = 3200) {
   toastTimeout = setTimeout(() => (toast.hidden = true), duration)
 }
 function show(name, title, html) {
+  if (view === 'takes' && name !== 'takes') music.release()
   if (!sheet.open) lastFocus = document.activeElement
   view = name
   $('#sheetTitle').textContent = title
@@ -143,7 +144,24 @@ function saveSync(m) {
   store('sync')
 }
 const preset = { $, h, btn, ico, icon, box, say, show, close, put, slide, sheet, content, view: () => view }
-const music = studio({ ...preset, presets })
+const music = studio({
+  ...preset,
+  presets,
+  track: () => ({
+    title: now.title,
+    local: !!now.local,
+    demo: !!now.demo,
+    started,
+    playing,
+    volume: muted ? 0 : opts.volume,
+  }),
+  playFile: async (fromStart) => {
+    if (!now.local || !local.src) throw Error('請先選擇本機音源。')
+    if (fromStart || local.ended) local.currentTime = 0
+    await local.play()
+  },
+  pauseSong,
+})
 const room = lobby({
   ...preset,
   dispatch: remoteAction,
@@ -326,12 +344,17 @@ function renderList() {
 }
 
 function updatePlayer() {
+  $('#duo').hidden = !!now.demo
+  const lyrics = $('#lyrics')
+  if (now.demo && lyrics.parentElement !== $('#stage')) $('#stage').append(lyrics)
+  if (!now.demo && lyrics.parentElement === $('#stage')) $('#stage').after(lyrics)
+  $('#stage').classList.toggle('warmup', !!now.demo)
   $('#heading').textContent = now.title
   $('#heading').classList.toggle('long', now.title.length > 5)
   $('#by').textContent = now.artist
   $('#current').textContent = now.title + (currentName ? '  ·  ' + currentName : '')
   $('#currentInfo').textContent =
-    now.artist + '  ·  ' + (now.local ? '本機檔案' : now.labels[idx] + ' · YouTube')
+    now.artist + '  ·  ' + (now.demo ? '原創伴奏' : now.local ? '本機檔案' : now.labels[idx] + ' · YouTube')
   $('#meta').hidden = !started
   if (started) $('.eyebrow .mini')?.remove()
   $('#ready').textContent = tv() ? '電視原唱模式' : now.local ? '本機試唱' : '準備開唱'
@@ -360,11 +383,13 @@ function updatePlayer() {
   $('#local').hidden = !started || !now.local
   $('#info').hidden = !(tv() || started || now.local)
   const nmarks = meta().marks.filter((p) => p[0] != null && p[1] != null).length
-  $('#info').innerHTML = now.local
-    ? `本機立體聲 · ${isBack ? '削弱中央人聲' : '保留原聲'} ${btn('versions', '調整強度與 Key', '', 'mini')}`
-    : tv()
-      ? `使用電視遙控器開關卡拉 OK。${btn('tvOff', '改用雙版本', '', 'mini')}`
-      : `${now.v[0] && now.v[1] ? (idx > 1 ? '備用版本' : nmarks ? `已校正 ${nmarks} 個位置` : opts.approx ? '切換時先試用相同秒數' : '未校準，切換將從頭開始') : '目前只有一個版本'} ${btn('versions', '版本與對時', '', 'mini')} ${link(youtube(videoID()), 'YouTube')}`
+  $('#info').innerHTML = now.demo
+    ? `原創練唱 · 42 秒 ${btn('versions', '升降 Key', '', 'mini')}`
+    : now.local
+      ? `本機立體聲 · ${isBack ? '削弱中央人聲' : '保留原聲'} ${btn('versions', '調整強度與 Key', '', 'mini')}`
+      : tv()
+        ? `使用電視遙控器開關卡拉 OK。${btn('tvOff', '改用雙版本', '', 'mini')}`
+        : `${now.v[0] && now.v[1] ? (idx > 1 ? '備用版本' : nmarks ? `已校正 ${nmarks} 個位置` : opts.approx ? '切換時先試用相同秒數' : '未校準，切換將從頭開始') : '目前只有一個版本'} ${btn('versions', '版本與對時', '', 'mini')} ${link(youtube(videoID()), 'YouTube')}`
   if (lead) $('#info').insertAdjacentHTML('beforeend', btn('cancelLead', '取消帶唱', '', 'mini'))
   $('#play').innerHTML = icon(playing ? 'Pause' : 'Play')
   $('#play').classList.toggle('isPaused', playing)
@@ -379,7 +404,9 @@ function updatePlayer() {
   $('#mobilePlay').innerHTML =
     btn('toTop', now.title, '') +
     ico('play', playing ? 'Pause' : 'Play', '播放或暫停') +
-    btn(isBack ? 'orig' : 'back', isBack ? '原唱' : '伴唱', '', 'solid') +
+    (now.demo
+      ? btn('micStudio', '錄音室', '', 'solid')
+      : btn(isBack ? 'orig' : 'back', isBack ? '原唱' : '伴唱', '', 'solid')) +
     ico('next', 'SkipForward', '下一首')
   scrollCheck()
   room.broadcast()
@@ -489,6 +516,12 @@ function setVol(v = opts.volume, m = muted) {
   asRange($('#volume'))
   $('#mute').innerHTML = icon(muted || !opts.volume ? 'VolumeX' : 'Volume2')
 }
+function pauseSong() {
+  clearTimeout(endTimer)
+  wantPlay = false
+  if (now.local) local.pause()
+  else if (player && ready) player.pauseVideo()
+}
 function stopYT() {
   clearTimeout(ytWait)
   if (player)
@@ -502,7 +535,24 @@ function stopYT() {
 function showSubFile() {
   subTag = sid()
   const saved = now.local ? null : loadKey('cc-' + subTag, null)
-  subs = saved?.lines || []
+  subs = now.demo
+    ? [
+        [0, '跟著節拍，唱自己的旋律'],
+        [5.9, '準備開唱'],
+        [9.1, '3'],
+        [10.0, '2'],
+        [10.8, '1'],
+        [11.7, '晚風吹進小小的房間'],
+        [14.8, '窗簾飛到我身邊'],
+        [17.8, '遠方一盞一盞的燈'],
+        [20.8, '像誰眨著眼'],
+        [23.9, '我把今天唱給你聽'],
+        [27, '唱到星星睡著以前'],
+        [30, '你在窗邊輕輕和著'],
+        [33.1, '讓這首歌再慢一點'],
+        [36.8, '♪'],
+      ].map(([t, text]) => ({ t, text }))
+    : saved?.lines || []
   delay = saved?.delay || 0
   showSub = true
   $('#lyrics').hidden = true
@@ -544,7 +594,7 @@ async function load(start = 0, auto = true, manual = false) {
     local.removeAttribute('src')
     local.load()
     if (localURL) {
-      URL.revokeObjectURL(localURL)
+      if (localURL.startsWith('blob:')) URL.revokeObjectURL(localURL)
       localURL = ''
     }
   }
@@ -668,8 +718,9 @@ local.onended = () => {
 local.onerror = () => {
   if (now.local && local.hasAttribute('src')) warn('本機檔案無法播放，請檢查格式。')
 }
-function choose(s, choice, person = '', start = 0, backwards = false) {
+function choose(s, choice, person = '', start = 0, backwards = false, auto = true) {
   if (!s || isGuest()) return
+  music.beforeSong()
   if (requestId && s.id !== requestId) {
     requestId = ''
     updateQuery('song', '')
@@ -684,16 +735,18 @@ function choose(s, choice, person = '', start = 0, backwards = false) {
   currentName = person
   ab = [null, null]
   lead = null
-  load(start)
+  load(start, auto)
   if (innerWidth <= 840 && !document.fullscreenElement) window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 function switchTo(to, ask = true, fromLead = false) {
   if (!fromLead) lead = null
+  if (now.demo) return say('這首練唱曲為純伴奏。')
   if (now.local) {
     idx = to % 2
     music.suppress(idx === 1)
     updatePlayer()
     if (view === 'local') music.localPanel()
+    if (view === 'studio') music.recordPanel()
     if (!started) load()
     else say(idx ? '已削弱中央人聲，部分樂器也可能變小' : '已恢復原聲')
     return
@@ -713,8 +766,7 @@ function switchTo(to, ask = true, fromLead = false) {
     p = pos(),
     samePair = from <= 1 && to <= 1,
     ok = m.marks.some((x) => x[0] != null && x[1] != null)
-  const next =
-    samePair && (ok || opts.approx) ? align(p, m.marks, from, to, (to === 1 ? 1 : -1) * m.diff) : 0
+  const next = samePair && (ok || opts.approx) ? align(p, m.marks, from, to, (to === 1 ? 1 : -1) * m.diff) : 0
   idx = to
   ab = [null, null]
   if (!started) {
@@ -740,8 +792,7 @@ function enqueue(id, first = false, person = qname) {
     return
   }
   let data = { id, person: String(person || '').slice(0, 16) }
-  if (!first && state.queue.some((q) => q.id === id && q.person === data.person))
-    return say('已在待唱清單中')
+  if (!first && state.queue.some((q) => q.id === id && q.person === data.person)) return say('已在待唱清單中')
   if (state.queue.length >= 200) return say('待唱已達 200 首')
   changeQ(
     first
@@ -778,6 +829,7 @@ function finish() {
   lead = null
   updatePlayer()
   clearTimeout(endTimer)
+  if (music.onEnd()) return
   if (opts.repeat === 'one') return load(0)
   if (opts.auto === 'manual') return say('演唱結束，按下一首繼續')
   if (opts.auto === 'wait') {
@@ -893,7 +945,7 @@ function editorModal(s = null, query = '') {
  <details><summary>備選與男女調</summary><div class="form">${fields[2]}${fields[3]}<label>調性標示<input id="altLabel" maxlength="14" placeholder="例如「女調伴唱」" value="${h(s?.labels?.[3] || '')}"></label></div></details>
  <div class="group">${btn('lookup', '找伴奏', 'Search')}${btn('lookupOrig', '找原唱', 'Search')}${btn('lookupKey', '找男女調', 'Search')}</div>
  <button type="submit" class="wide solid">${s ? '儲存配對' : '加入歌庫並試唱'}</button>
- </form>${s ? (s.id.startsWith('u') ? btn('delExtra', '移除自選歌曲', 'Trash2') : state.edit[s.id] ? btn('resetEdit', '恢復內建連結', 'RotateCcw') : '') : `<hr><h3>從本機試唱</h3><p>用自己有權使用的立體聲檔案，即時切換原唱、削弱人聲與升降 Key。檔案只在此裝置播放，切歌後需重選。</p>${btn('local', '選擇音樂或影片檔案', 'FolderOpen', 'outline')}<input id="localFile" type="file" accept="audio/*,video/*" hidden>`}`,
+ </form>${s ? (s.id.startsWith('u') ? btn('delExtra', '移除自選歌曲', 'Trash2') : state.edit[s.id] ? btn('resetEdit', '恢復內建連結', 'RotateCcw') : '') : `<hr><h3>從本機試唱</h3><p>用自己有權使用的立體聲檔案，即時切換原唱、削弱人聲與升降 Key。檔案只在此裝置播放，切歌後需重選。</p>${btn('local', '選擇音樂或影片檔案', 'FolderOpen', 'outline')}`}`,
   )
   const field = $('#songTitle'),
     artist = $('#artist'),
@@ -1074,8 +1126,49 @@ document.addEventListener('input', (e) => {
     }
     if (t.id.startsWith('fx')) music.input(t)
   }
+  if (t.id === 'sessionVolume') setVol(+t.value, false)
   if (t.id === 'nick') qname = t.value.trim()
 })
+async function openFile(file) {
+  if (isGuest()) return
+  if (music.busy()) return say('請先停止錄音，再更換音源。')
+  const toStudio = view === 'studio' || !file
+  const initialView = view
+  const loadDemo = async () => {
+    const response = await fetch(new URL('./assets/afterglow.mp3', import.meta.url))
+    if (!response.ok) throw Error('練唱伴奏載入失敗，請重新連線。')
+    return response.blob()
+  }
+  const [, audio] = await Promise.all([music.attach(local), file || loadDemo()])
+  if (music.busy() || isGuest() || initialView !== view) return
+  if (now.local) {
+    local.pause()
+    local.removeAttribute('src')
+    local.load()
+  }
+  if (localURL.startsWith('blob:')) URL.revokeObjectURL(localURL)
+  localURL = URL.createObjectURL(audio)
+  subTag = ''
+  if (!toStudio) close()
+  choose(
+    {
+      id: 'local',
+      local: true,
+      demo: !file,
+      title: file ? file.name.slice(0, 95) : '窗邊的光',
+      artist: file ? '本機檔案' : '好唱練唱曲',
+      v: [],
+      labels: ['原唱', '伴唱'],
+    },
+    undefined,
+    '',
+    0,
+    false,
+    !toStudio,
+  )
+  music.volume(muted ? 0 : opts.volume / 100)
+  if (toStudio) music.recordPanel()
+}
 document.addEventListener('change', async (e) => {
   let t = e.target,
     file = t.files?.[0]
@@ -1104,24 +1197,8 @@ document.addEventListener('change', async (e) => {
     }
     if (t.id === 'subToggle') showSub = t.checked
     if (t.id === 'localFile') {
-      await music.attach(local)
-      if (now.local) {
-        local.pause()
-        local.removeAttribute('src')
-        local.load()
-      }
-      if (localURL) URL.revokeObjectURL(localURL)
-      localURL = URL.createObjectURL(file)
-      subTag = ''
-      close()
-      choose({
-        id: 'local',
-        local: true,
-        title: file.name.slice(0, 95),
-        artist: '本機檔案',
-        v: [],
-        labels: ['原唱', '伴唱'],
-      })
+      t.value = ''
+      await openFile(file)
     }
     if (t.id === 'captionFile') {
       if (file.size > 524288) throw Error('字幕檔請小於 512 KB')
@@ -1171,7 +1248,7 @@ function navigate(key) {
   if (scores[0]?.v < Infinity) scores[0].x.focus()
 }
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.altKey || e.metaKey) return
+  if (e.ctrlKey || e.altKey || e.metaKey || e.target.closest('audio')) return
   let text = e.target.matches('input,textarea,select')
   if (e.key === 'Escape' && !sheet.open && $('#theater').classList.contains('fakefull')) fullscreen()
   if (opts.tv && e.key.startsWith('Arrow') && (!text || (/Up|Down/.test(e.key) && e.target.id === 'q'))) {
@@ -1254,6 +1331,15 @@ window.addEventListener('pagehide', () => {
 })
 repaint()
 room.init()
+if (!location.hash.includes('join=') && !isGuest()) {
+  const panel = entry.get('panel')
+  if (panel === 'premium') premium()
+  if (panel === 'mic') music.open()
+  if (panel === 'studio') music.recordPanel()
+  if (panel === 'sources') sources()
+  if (panel === 'takes') music.library()
+  if (panel) updateQuery('panel', '')
+}
 
 function practice() {
   const pins = state.pins[sid()] || []
@@ -1265,7 +1351,7 @@ function practice() {
  <div class="box"><h3>反覆練習</h3>
  <div class="group">${btn('a', 'A 開始 ' + (ab[0] == null ? '' : time(ab[0])))}${btn('b', 'B 結束 ' + (ab[1] == null ? '' : time(ab[1])))}${btn('clrAB', '取消循環')}</div>
  <p>在難唱的段落前後分別設定 A 和 B。換版本時自動解除。</p></div>
- ${!tv() && (now.local || (now.v[0] && now.v[1])) ? `<div class="box"><h3>原唱帶唱</h3><p>從現在的位置切到原唱，唱完指定秒數後切回伴唱。雙影片載入會稍停，對時後效果較好。</p><div class="group">${[5, 10, 20].map((x) => btn('lead', x + ' 秒', 'Mic', '', '', x)).join('')}</div></div>` : ''}
+ ${!tv() && !now.demo && (now.local || (now.v[0] && now.v[1])) ? `<div class="box"><h3>原唱帶唱</h3><p>從現在的位置切到原唱，唱完指定秒數後切回伴唱。雙影片載入會稍停，對時後效果較好。</p><div class="group">${[5, 10, 20].map((x) => btn('lead', x + ' 秒', 'Mic', '', '', x)).join('')}</div></div>` : ''}
  ${!now.local ? `<div class="spread"><h3>段落書籤</h3>${btn('addPin', '記住位置', 'Bookmark')}</div>${pins.map((v, i) => `<div class="spread">${btn('jumpPin', time(v.t) + '  ' + v.title, 'Play', '', '', i)}${ico('delPin', 'Trash2', '移除書籤', i)}</div>`).join('')}` : ''}
  <p>桌面快捷鍵　空白鍵播放，V 切換原唱，← 退 10 秒，→ 進 10 秒，F 全螢幕，M 麥克風靜音。</p>`,
   )
@@ -1288,11 +1374,55 @@ function select(id, label, choices, value) {
     .map(([v, n]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${n}</option>`)
     .join('')}</select></label>`
 }
+function premium() {
+  const item = !now.local && videoID()
+  show(
+    'premium',
+    'YouTube Premium 登入',
+    `
+    <div class="box">
+      <h3>在播放歌曲的瀏覽器登入</h3>
+      <p>請用一般視窗開啟好唱 KTV。按下方連結，在 Google 官方頁面選擇有 YouTube Premium 的帳號。帳密只在官方頁面輸入。</p>
+      <a class="studioLink" id="youtubeLogin" href="https://www.youtube.com/signin?next=%2Fpaid_memberships" target="_blank" rel="noopener">${icon('CircleUser')}登入 YouTube${icon('ExternalLink')}</a>
+      <div class="spread">${link('https://www.youtube.com/paid_memberships', '確認會員資格')} ${link('https://support.google.com/youtube/answer/7437519?hl=zh-Hant', '官方排解說明')}</div>
+    </div>
+    <div class="box">
+      <h3>登入後回到這裡</h3>
+      <p>${started && item ? '重新載入目前的播放器，保留待唱和播放位置。' : '回到歌庫後按「開始歡唱」，播放器會使用瀏覽器的登入狀態。'}</p>
+      ${started && item ? btn('refreshYT', '重新載入播放器', 'RefreshCw', 'wide solid') : btn('close', '回到歡唱台', 'Music', 'wide solid')}
+      <p>好唱無法讀取會員狀態或關閉廣告。在 iPhone 或 iPad 上，YouTube App 與 Safari 可能登入不同帳號。若內嵌影片仍有廣告，請確認未封鎖 YouTube Cookie，或用下方連結到 YouTube 播放。</p>
+      ${item ? `<a id="directYT" href="${h(youtube(item))}" target="_blank" rel="noopener">用 YouTube 開啟〈${h(now.title)}〉 ↗</a>` : ''}
+    </div>
+    ${btn('sources', '比較音源與錄音方式', 'AudioLines')}`,
+  )
+  $('#directYT')?.addEventListener('click', pauseSong)
+}
+function sources() {
+  show(
+    'sources',
+    '選擇音源',
+    `
+  <div class="box">
+    <h3>本機音樂或影片</h3>
+    <p>可削弱中央人聲、升降 Key，並把伴奏和你的歌聲混錄。選擇你有權使用的 MP3、WAV、M4A 或影片。也能從系統檔案選擇器開啟個人雲端檔案。</p>
+    ${btn('local', '選音樂或影片試唱', 'FolderOpen', 'solid wide')}
+    ${btn('micStudio', '進錄音室', 'AudioWaveform', 'wide')}
+    <p>單聲道請改用現成伴奏。立體聲消音也可能削弱置中的樂器。</p>
+  </div>
+  <div class="box">
+    <h3>YouTube 與 YouTube Music</h3>
+    <p>用歌庫的兩個影片版本切換原唱與伴唱。可開麥加效果、錄下自己的人聲。串流與離線播放的音軌無法直接消音或混錄。</p>
+    <div class="group">${btn('premium', 'Premium 登入', 'CircleUser')}${btn('add', '貼影片連結', 'Plus')}</div>
+    <p>使用 TCL 電視時，可試用遙控器的卡拉 OK 功能。電視音效不會送回網頁錄音。</p>
+  </div>`,
+  )
+}
 function settings() {
   show(
     'settings',
     '歡唱設定',
     `
+ <div class="group">${btn('premium', 'YouTube 登入', 'CircleUser')}${btn('sources', '音源與消音', 'Music')}${btn('micStudio', '錄音室', 'AudioWaveform')}</div>
  ${select('defaultMode', '預設播放方式', { back: '伴唱優先 · 雙影片', orig: '原唱優先 · 雙影片', tv: 'TCL 電視 · 播放原唱，遙控器控制' }, opts.mode)}
  <p>TCL 模式會載入原唱影片，請用電視卡拉 OK 開關人聲。電視瀏覽器和 HDMI 是否適用取決於機型。若只有內建 App 支援，可改用雙版本。${link('https://support.google.com/youtube/answer/7437519?hl=zh-Hant', 'Premium 登入說明')}</p>
  ${slide('播放音量', 'deviceVol', opts.volume, 0, 100)}
@@ -1469,6 +1599,7 @@ function searchVoice() {
 
 function act(a, id = '', target) {
   const s = song(id)
+  if (isGuest() && (a.startsWith('mic') || ['sources', 'premium', 'local', 'refreshYT'].includes(a))) return
   if (
     isGuest() &&
     [
@@ -1494,6 +1625,23 @@ function act(a, id = '', target) {
     case 'stayTV':
       close()
       break
+    case 'premium':
+      premium()
+      break
+    case 'refreshYT': {
+      if (music.busy()) return say('請先停止錄音。')
+      const t = pos(),
+        wasPlaying = playing
+      close()
+      if (!now.local && started) {
+        stopYT()
+        load(t, wasPlaying)
+      }
+      break
+    }
+    case 'sources':
+      sources()
+      break
     case 'settings':
       if (isGuest()) room.open()
       else settings()
@@ -1504,7 +1652,7 @@ function act(a, id = '', target) {
         '如何歡唱',
         `<h3>選一首歌開始</h3><p>按歌名立即播放。按 ＋ 加入待唱，按 ⋯ 插播或編輯。搜尋可用歌號、歌名、歌手、注音首字或「三字」的數字寫法「3字」。</p>
  <h3>原唱與伴唱</h3><p>YouTube 使用兩支影片，可能會短暫載入。兩版前奏不同時，開「版本與調性」分別標記同一句，再試切。TCL 模式在設定裡開啟，切歌聲請用遙控器。若本機音檔的歌聲置中，可用立體聲消音。</p>
- <h3>試麥克風</h3><p>戴上耳機再開「調音台」。先測輸入，再開監聽。音響已接麥克風時請維持監聽關閉。</p>
+ <h3>開麥與錄音</h3><p>戴上有線耳機，按「開麥唱歌」選「戴耳機開唱」，允許麥克風。想錄伴奏請從「錄音室」選本機音樂。串流模式只錄你加了效果的歌聲。「我的錄音」可回放或下載。</p>
  <h3>鍵盤操作</h3><p>空白鍵播放或暫停，V 切原唱與伴唱，N 下一首，R 重唱，F 全螢幕，M 緊急關麥。電視模式下用方向鍵移動焦點。</p>`,
       )
       break
@@ -1557,7 +1705,11 @@ function act(a, id = '', target) {
       repaint()
       break
     }
+    case 'warmup':
+      openFile(null).catch((e) => say(e.message, 5500))
+      break
     case 'local':
+      if (music.busy()) return say('請先停止錄音，再更換音源。')
       $('#localFile').click()
       break
     case 'voice':
@@ -1591,10 +1743,8 @@ function act(a, id = '', target) {
     case 'random': {
       const l = getList().filter((x) => x.id !== now.id)
       enqueue(
-        (l.length
-          ? l[Math.floor(Math.random() * l.length)]
-          : songs[Math.floor(Math.random() * songs.length)]
-        ).id,
+        (l.length ? l[Math.floor(Math.random() * l.length)] : songs[Math.floor(Math.random() * songs.length)])
+          .id,
       )
       break
     }

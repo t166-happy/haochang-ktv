@@ -14,14 +14,25 @@
 2. 「原唱／伴唱」使用單一可見的 YouTube 播放器，切換到另一支影片。預設先試用相同秒數，重新載入或不同編曲可能造成停頓。要校正，開「版本與調性」，在兩版同一句的起頭各標記一次。可標第一句、副歌和尾段。若相差太多，可關閉未校準時的同秒切換。
 3. 「新增歌曲」可貼上一般連結、短網址或 Shorts。貼上連結時，網站會向 YouTube 查詢公開標題。若找到相同歌手和歌名，可確認配對建議。單一影片可先加入，日後透過「配對或換連結」補上另一版。按男調或女調搜尋可找現有的轉調影片。若 YouTube 禁止嵌入，請嘗試備用版本或原站。
 4. 手機和平板可以直接唱。多人歡唱時從播放裝置開「包廂點歌」，請朋友掃碼加入。來賓可點內建歌曲，房主可鎖定歌單和開放遙控。由主機播放，保持分頁開啟。部分網路會限制 WebRTC。
-5. 在「調音台」開啟試音。建議先戴耳機，監聽預設關閉。可調低中高音、Echo 間隔及重複量、殘響、監聽音量。試唱錄音僅限本機麥克風輸入，最多 30 秒。按 M 會停止麥克風。
+5. 按「開麥唱歌」，戴好耳機後選「戴耳機開唱」。用喇叭請選「只收音」，避免回授。切換輸入後需重新開啟監聽。按「關麥」或 M 會關閉麥克風。
 6. 「練唱」可使用 A–B 反覆、段落書籤和限時帶唱。「字幕」可載入自己有權使用的 LRC、SRT 或 VTT，另顯示兩行歌詞。YouTube 內的字幕可用播放器 CC 選單。
+
+## 手機開麥與錄音
+
+[登入 YouTube](https://t166-happy.github.io/haochang-ktv/?panel=premium) · [試麥克風](https://t166-happy.github.io/haochang-ktv/?panel=mic) · [進錄音室](https://t166-happy.github.io/haochang-ktv/?panel=studio) · [我的錄音](https://t166-happy.github.io/haochang-ktv/?panel=takes)
+
+- iPhone 或 iPad 請用 Safari 一般分頁開啟並按開麥。若曾拒絕，點網址列「頁面選單」，視版本進入「更多」或「網站設定」，把本站麥克風改為「允許」。也能到「設定」→「App」→「Safari」→「麥克風」改為「詢問」再回來試。[Apple 網站權限說明](https://support.apple.com/zh-tw/guide/iphone/iphb01fc3c85/ios)
+- 「調音台」可選輸入裝置、看音量和音高，調整音色、Echo、殘響及錄入音量。耳機監聽音量獨立調整，關閉監聽仍能錄音。建議使用有線耳機。
+- 在「錄音室」選「用 42 秒原創伴奏試唱」或自己的檔案。麥克風開啟後按「從頭混錄整首」或「從目前位置混錄」，音樂與效果人聲會一起錄下。若歌聲聽來偏慢，可調整錄製時的伴奏延遲。YouTube 來源只錄麥克風人聲與效果。線上試唱時建議戴耳機。
+- 錄音時保持分頁在前景。按紅色計時器結束並開啟回放頁，歌曲播完也會停止錄音。換歌或關麥會結束並儲存當前錄音。回放需按錄音上的播放鍵。
+- 「我的錄音」只存在當前裝置和瀏覽器的 IndexedDB，清除網站資料可能使作品遺失。瀏覽器拒絕寫入時會改成分頁中暫存。關閉分頁前請先結束錄音，下載要保留的作品。支援格式依瀏覽器而定，iPhone 與 iPad 會優先嘗試 M4A，其次使用可用的錄音格式。支援檔案分享時可開啟系統分享選單。
+- 內建〈窗邊的光〉是本次以 Sound 製作的原創器樂練唱段落，搭配自由試唱的文字提示。檔案為 `assets/afterglow.mp3`，剪去片尾空白並淡出。只有選用時才載入。
 
 ## 同一支影片要怎麼切換歌聲
 
 - **電視**　從「電視模式」選 TCL，用電視遙控器打開或關閉卡拉 OK。電視是否能處理內建瀏覽器或 HDMI 的播放聲音，取決於型號和訊源。網頁沒有直接控制電視音效的權限。
 - **本機檔案**　從「新增歌曲」選擇自己有權使用的音樂或影片。「伴唱」以立體聲中央聲道衰減保留部分低頻，可隨時切回原唱。對混音靠中央的樂器也會有影響。單聲道保留原聲。可調 ±6 個半音，音質受移調幅度影響。
-- **YouTube**　以官方嵌入播放器播放，不抓取、儲存或修改影片音軌。Premium 會員請在播放裝置的瀏覽器登入 YouTube。請參考 [YouTube 嵌入播放器說明](https://developers.google.com/youtube/iframe_api_reference)、[開發者政策](https://developers.google.com/youtube/terms/developer-policies)及[免廣告播放說明](https://support.google.com/youtube/answer/7437519?hl=zh-Hant)。
+- **YouTube 和 YouTube Music**　使用官方播放器，無法將影片音軌或訂閱離線內容送進混音器。登入按鈕會開啟 YouTube 的 Google 登入頁。登入後回來重新載入播放器。網頁不讀取帳密、Cookie 或會員資格，無法保證內嵌播放器不出現廣告。若仍有廣告，使用「登入」中的連結到 YouTube 開啟該影片，並確認同一個瀏覽器登入了有 Premium 的帳號。請參考 [YouTube 嵌入播放器說明](https://developers.google.com/youtube/iframe_api_reference)、[開發者政策](https://developers.google.com/youtube/terms/developer-policies)及[免廣告播放說明](https://support.google.com/youtube/answer/7437519?hl=zh-Hant)。
 
 ## 鍵盤與隱私
 
@@ -36,5 +47,5 @@
 
 ## 測試
 
-在 Node.js 22.12 以上執行 `node --test tests/check.mjs`，檢查歌庫連結、網址解析、雙向定位、字幕與立體聲處理。測試不會播放網路歌曲。
+在 Node.js 22.12 以上執行 `node --test tests/check.mjs`，檢查歌庫連結、網址解析、雙向定位、字幕、立體聲處理與錄音路徑。測試不會播放網路歌曲。
 

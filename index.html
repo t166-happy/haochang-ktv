@@ -9,7 +9,7 @@
 <title>好唱 KTV · 線上歡唱</title>
 <link rel="icon" href="assets/logo.svg">
 <link rel="preload" href="assets/stage.webp" as="image">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header><div class="wrap bar">
@@ -18,6 +18,7 @@
 <button data-go="add" class="solid" data-icon="Plus" title="新增歌曲"><span class="hide-small">新增歌曲</span><span class="only-small">加歌</span></button>
 <button data-go="room" data-icon="QrCode" class="outline" id="roomBtn" title="包廂點歌">包廂<span class="hide-small">點歌</span></button>
 <button data-go="tv" id="tvBtn" data-icon="Tv" class="outline" title="電視模式"><span>電視模式</span></button>
+<button data-go="premium" id="premiumBtn" class="outline" data-icon="CircleUser" title="登入 YouTube Premium"><span class="premiumName">YouTube 登入</span><span class="premiumShort">登入</span></button>
 <button data-go="settings" data-icon="Settings" class="icon" aria-label="設定與使用說明" title="設定與使用說明"></button>
 </div>
 </div></header>
@@ -55,6 +56,13 @@
 </div>
 <button data-go="full" class="icon" title="全螢幕歡唱" data-icon="Maximize" id="fs"></button>
 </div>
+<div id="singBar" aria-label="唱歌與錄製">
+<button data-go="mix" id="liveMic" data-icon="Mic"><span>開麥唱歌</span><i aria-hidden="true"></i></button>
+<button id="panic" data-go="panic" data-icon="MicOff" title="立即關麥" hidden><span>關麥</span><i aria-hidden="true"></i></button>
+<button data-go="micStudio" id="studioBtn"><i aria-hidden="true"></i><span>錄音室</span></button>
+<button data-go="micLibrary" id="takesBtn" data-icon="AudioWaveform"><span>我的錄音</span></button>
+<button data-go="sources" data-icon="FolderOpen"><span>音源</span></button>
+</div>
 <div class="info" id="info" hidden></div>
 </section>
 </div>
@@ -85,10 +93,10 @@
 </section>
 </main>
 <div class="bottombar" hidden id="mobilePlay"></div>
+<input id="localFile" type="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.flac,.mp4,.webm" hidden>
 <dialog id="sheet" aria-labelledby="sheetTitle"><div class="sheetHeading"><h2 id="sheetTitle"></h2><button title="關閉" data-go="close" class="icon" data-icon="X"></button></div><div id="content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-<button id="panic" hidden class="solid" data-go="panic" data-icon="MicOff">麥克風靜音</button>
 <noscript>請使用支援 JavaScript 的瀏覽器開啟好唱 KTV。</noscript>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body></html>
 
