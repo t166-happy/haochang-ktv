@@ -240,6 +240,9 @@ const CSS = `
 body.hk-tv .hk-overlay-tools{display:none}
 #songOverlay,#songOverlay>div,#lyrics{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
 #songOverlay,#lyrics{text-shadow:0 2px 8px #000,0 0 3px #000}
+/* 遮罩只顯示必要資訊：歌詞、音準線條、歌名 */
+.hk-lyrics .hk-progress{display:none}
+#songOverlay span,.hk-song-overlay span{display:none}
 .hk-song-overlay{position:absolute;top:8px;right:8px;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(52%,430px);text-align:right}
 .hk-song-overlay[hidden]{display:none}
 .hk-song-overlay>div{background:transparent;border:0;border-radius:999px;padding:7px 13px;color:#fff;font-size:clamp(13px,1.5vw,18px);line-height:1.35;text-shadow:0 2px 8px #000,0 0 2px #000;box-shadow:none;overflow-wrap:anywhere}
@@ -841,14 +844,7 @@ function drawPitch(now, cur) {
   const y = (m) => H - ((m - lo) / (hi - lo)) * H;
   // 半音格線 + C 音標籤
   c.font = "10px system-ui";
-  c.lineWidth = 1;
-  for (let m = lo; m <= hi; m++) {
-    if (m % 12 !== 0) continue; // 只畫 C 音淡線，透明覆蓋不蓋影片
-    c.strokeStyle = "rgba(255,255,255,.20)";
-    c.beginPath(); c.moveTo(0, y(m)); c.lineTo(W, y(m)); c.stroke();
-    c.fillStyle = "rgba(255,255,255,.75)"; c.shadowColor = "#000"; c.shadowBlur = 3;
-    c.fillText(midiToName(m), 4, y(m) - 3); c.shadowBlur = 0;
-  }
+  // 只顯示必要線條：目標音高線、演唱曲線、現在時間線
   // 目標音高橫線（旋律段落或參考音）＋ ±50 cents 容許帶
   const mode = $("hkTargetMode").value;
   c.lineCap = "round";
@@ -859,7 +855,6 @@ function drawPitch(now, cur) {
       if (b < t0 || a > t0 + win) continue;
       c.strokeStyle = "#ffb340"; c.lineWidth = 4;
       c.beginPath(); c.moveTo(x(Math.max(a, t0)), y(n.midi)); c.lineTo(x(Math.min(b, t0 + win)), y(n.midi)); c.stroke();
-      c.fillStyle = "#ffb340"; c.fillText(n.label, x(Math.max(a, t0)) + 3, y(n.midi) - 7);
     }
   } else if (mode === "reference" && target != null) {
     c.strokeStyle = "#ffb340"; c.lineWidth = 4;
