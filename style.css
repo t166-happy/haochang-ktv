@@ -2159,5 +2159,5 @@ body.remote #premiumBtn,
 .hk-overlay-tools{position:static!important;inset:auto!important;width:auto!important;height:auto!important}
 .hk-overlay-tools button{flex:0 0 auto!important;height:28px!important;min-height:28px!important;max-height:28px}
 #songOverlay>div{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
-@media(max-height:520px) and (orientation:landscape){#stage .hk-pitch-overlay{bottom:42px;height:42px}}
+@media(max-height:520px) and (orientation:landscape){#stage .hk-pitch-overlay{bottom:56px;height:36px}#stage .hk-lyrics{padding-bottom:calc(4px + env(safe-area-inset-bottom))}}
 #landscapeBtn{white-space:nowrap}

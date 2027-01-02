@@ -361,11 +361,13 @@ header .bar{justify-content:center}
 @media(max-height:520px) and (orientation:landscape){
 .ktv-tabs{padding:4px 0;gap:4px}
 .ktv-tab{font-size:12px;padding:5px 2px;border-radius:9px}
-#stage .hk-pitch-overlay{bottom:50px;height:42px}
-.hk-pitch-overlay canvas,#hkPitch{height:42px}
-.hk-lyrics{padding:2px 10px 4px}
-.hk-line{font-size:18px}
-.hk-next{display:none}
+#stage .hk-pitch-overlay{bottom:56px;height:36px}
+.hk-pitch-overlay canvas,#hkPitch{height:36px}
+.hk-lyrics{padding:2px 12px calc(4px + env(safe-area-inset-bottom))}
+.hk-line{font-size:18px;line-height:1.25;min-height:1.25em}
+.hk-next{display:flex;opacity:.92}
+.hk-song-overlay{top:6px;right:calc(6px + env(safe-area-inset-right));max-width:46%}
+.hk-song-overlay>div{padding:4px 8px;font-size:12.5px}
 .console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
 .hk-overlay-tools{padding-bottom:4px}
 }
@@ -935,7 +937,9 @@ function renderLyrics(t, force = false) {
     /* 字體適中不遮影片：依舞台寬度縮放，長句再縮小；兩行同字級對齊 */
     const stageW = $("hkLyricsOverlay")?.clientWidth || window.innerWidth || 390;
     const tv = document.body.classList.contains("hk-tv");
+    const landscape = (window.innerWidth > window.innerHeight && window.innerHeight <= 520) || document.querySelector("#theater.landscapeFake");
     let size = Math.min(S.font, Math.max(17, stageW * (tv ? 0.045 : 0.052)));
+    if (landscape && !tv) size = Math.min(size, 19); /* 橫屏高度有限：字體適中、兩行不遮影片 */
     const longest = Math.max(cur.text.length, (lines[idxEff + 1]?.text || "").length, 1);
     if (longest > 13) size = Math.max(15, size * 13 / longest);
     for (const el of slots) el.style.fontSize = Math.round(size) + "px";
@@ -1413,6 +1417,7 @@ function bind() {
   const hkToggle=(btnId,elId)=>{const b=$(btnId),e=$(elId);if(b&&e)b.onclick=()=>{e.hidden=!e.hidden;b.classList.toggle("active",!e.hidden);};};
   hkToggle("hkToggleLyrics","hkLyricsOverlay"); hkToggle("hkTogglePitch","hkPitchOverlay");
   const land=$("hkLandscape"); if(land) land.onclick=()=>window.KTV_MAIN?.landscape?.();
+  window.addEventListener("resize",()=>renderLyrics(getTime(),true)); window.addEventListener("orientationchange",()=>setTimeout(()=>renderLyrics(getTime(),true),80));
   const autoBtn=$("hkAutoLrc"); if(autoBtn) autoBtn.onclick=()=>autoFetchLyrics(window.KTV_MAIN?.current?.()||S.nowPlaying, true);
   $("hkTvBtn").onclick = () => {
     const on = document.body.classList.toggle("hk-tv");
