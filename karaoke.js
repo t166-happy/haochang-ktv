@@ -698,12 +698,33 @@ html,body{overflow-y:auto;touch-action:pan-y}
  .results{height:min(52dvh,420px)!important;max-height:52dvh!important;min-height:180px;overflow-y:auto!important;overflow-x:hidden!important;flex:none!important}
  .hk-list{max-height:46dvh!important;overflow-y:auto!important;overflow-x:hidden!important}
 }
+
+/* ===== 包廂獨立分頁 v41：六分頁、包廂區只在包廂分頁，歌唱/曲庫不被擠壓卡頓 ===== */
+.ktv-tabs{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+#ktvRoomEntry{display:none!important}
+body[data-ktv-tab="room"] #ktvRoomEntry{display:block!important}
+body.hk-tv #ktvRoomEntry{display:none!important}
+body[data-ktv-tab="room"] main .browser,body[data-ktv-tab="room"] #ktvQueueBelow,body[data-ktv-tab="room"] #hkOverlay{display:none!important}
+.ktv-tab #hkRoomBadge{position:absolute;top:3px;right:3px;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#2fbf71;color:#fff;font-size:11px;font-weight:800;line-height:18px;text-align:center;pointer-events:none}
+.ktv-tab #hkRoomBadge[hidden]{display:none!important}
+body.hk-phone .ktv-tab:not([data-ktv-view="library"]):not([data-ktv-view="room"]){display:none!important}
+body.hk-phone .ktv-tabs{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+@media(max-width:420px) and (orientation:portrait){
+ .ktv-tabs{gap:3px}
+ .ktv-tab-label{font-size:11.5px}
+ .ktv-tab-icon{font-size:16px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .ktv-tab #hkRoomBadge{position:static;flex:0 0 auto}
+ body[data-ktv-tab="room"] .stage{width:min(100%,calc((100dvh - 150px)*16/9))}
+}
 `;
 
 const HTML = `
 <nav class="ktv-tabs" role="tablist" aria-label="好唱 KTV 分頁">
   <button class="ktv-tab active" type="button" role="tab" aria-selected="true" data-ktv-view="sing" aria-label="歌唱"><span class="ktv-tab-icon" aria-hidden="true">🎤</span><span class="ktv-tab-label">歌唱</span></button>
   <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="library" aria-label="曲庫點歌"><span class="ktv-tab-icon" aria-hidden="true">🎵</span><span class="ktv-tab-label">曲庫點歌</span><span id="hkQueueBadge" hidden></span></button>
+  <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="room" aria-label="包廂"><span class="ktv-tab-icon" aria-hidden="true">🚪</span><span class="ktv-tab-label">包廂</span><span id="hkRoomBadge" hidden></span></button>
   <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="practice" aria-label="練唱評分"><span class="ktv-tab-icon" aria-hidden="true">🎯</span><span class="ktv-tab-label">練唱評分</span></button>
   <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="record" aria-label="錄音"><span class="ktv-tab-icon" aria-hidden="true">⏺</span><span class="ktv-tab-label">錄音</span></button>
   <button class="ktv-tab" type="button" role="tab" aria-selected="false" data-ktv-view="settings" aria-label="設定工具"><span class="ktv-tab-icon" aria-hidden="true">⚙️</span><span class="ktv-tab-label">設定工具</span></button>
@@ -852,7 +873,7 @@ const HTML = `
 </div>
 </div>
 <div class="hk-view" id="hkViewLibrary" hidden>
-  <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；開包廂按上方「🚪 開包廂・QR Code／連結」，已開包廂會顯示包廂碼，按「查看 QR Code／連結」即可掃碼或複製連結。播放後切到「🎤 歌唱」分頁。</p>
+  <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；開包廂請切到「🚪 包廂」分頁（QR Code／連結都在那裡），開好再回曲庫點歌，不會擠在一起。播放後切到「🎤 歌唱」分頁。</p>
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
     <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
@@ -1875,18 +1896,20 @@ function bindRoomPanel(prefix) {
   if (leave) leave.onclick = () => { closeRoomPeer(); S.roomCode = null; S.role = "host"; S.roomPanelOpen = false; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); };
 }
 function renderRoom() {
-  // 包廂區只保留分頁下方常駐入口，曲庫內不再有第二份包廂區（避免重複/重疊）
+  // 包廂區只在獨立「包廂」分頁顯示，歌唱/曲庫不再嵌入（避免擠壓卡頓與點歌棘手）
   const roleLabel = ROOM_ROLE_LABEL[S.role] || S.role;
   const roleEl = $("hkRole");
   if (roleEl) roleEl.textContent = S.roomCode ? `・✅ 已開包廂 ${S.roomCode}（${roleLabel}）` : "・尚未開包廂";
   const libBtn = $("hkRoomBtn");
   if (libBtn) libBtn.textContent = S.roomCode ? `✅ 包廂 ${S.roomCode}・查看 QR Code／連結` : "🚪 開包廂・QR Code／連結";
-  // 歌唱/曲庫分頁下方常駐入口：未開顯示開包廂，已開顯示包廂碼與查看/複製按鈕
+  // 包廂分頁入口：未開顯示開包廂，已開顯示包廂碼與查看/複製/去點歌按鈕
   const info = $("ktvRoomEntryInfo"), openBtn = $("ktvRoomOpenBtn"), viewBtn = $("ktvRoomViewBtn"), copyBtn = $("ktvRoomCopyBtn"), entryBody = $("ktvRoomEntryBody");
   if (info) info.textContent = S.roomCode ? `✅ 已開包廂 ${S.roomCode}（${roleLabel}）・按「查看 QR Code／連結」掃碼或複製連結給朋友` : "尚未開包廂・按「開包廂」立刻顯示 QR Code 與手機點歌連結";
   if (openBtn) openBtn.hidden = !!S.roomCode;
   if (viewBtn) { viewBtn.hidden = !S.roomCode; viewBtn.textContent = S.roomPanelOpen ? "收起 QR Code／連結" : "查看 QR Code／連結"; viewBtn.setAttribute("aria-expanded", S.roomPanelOpen ? "true" : "false"); }
   if (copyBtn) copyBtn.hidden = !S.roomCode;
+  const goLibBtn = $("ktvRoomGoLibrary"); if (goLibBtn) goLibBtn.hidden = !S.roomCode;
+  const roomBadge = $("hkRoomBadge"); if (roomBadge) { roomBadge.hidden = !S.roomCode; roomBadge.textContent = S.roomCode ? "●" : ""; roomBadge.title = S.roomCode ? `已開包廂 ${S.roomCode}` : ""; }
   if (entryBody) { entryBody.hidden = !S.roomPanelOpen; entryBody.innerHTML = roomPanelHTML("ktvEntry"); bindRoomPanel("ktvEntry"); }
   updateRoomSocialUI();
 }
@@ -1952,7 +1975,7 @@ function buildOverlay() {
   if (nav && !$("ktvRoomEntry")) {
     const re = document.createElement("section");
     re.id = "ktvRoomEntry"; re.setAttribute("aria-label", "開包廂與已開包廂資訊");
-    re.innerHTML = `<div class="ktv-room-head"><div class="ktv-room-meta"><strong>🚪 包廂</strong><div class="hk-note" id="ktvRoomEntryInfo">尚未開包廂</div></div><div class="ktv-room-actions"><button type="button" class="hk-btn primary" id="ktvRoomOpenBtn">🚪 開包廂・顯示 QR Code</button><button type="button" class="hk-btn primary" id="ktvRoomViewBtn" aria-expanded="false" hidden>查看 QR Code／連結</button><button type="button" class="hk-btn" id="ktvRoomCopyBtn" hidden>📋 複製手機點歌連結</button></div></div><div class="ktv-room-social" id="ktvRoomSocial" hidden aria-label="包廂小動畫與來賓合唱"><button type="button" class="hk-btn" data-room-reaction="like">👍 點讚</button><button type="button" class="hk-btn" data-room-reaction="fireworks">🎆 煙火</button><button type="button" class="hk-btn" data-room-reaction="confetti">🎉 彩帶</button><button type="button" class="hk-btn" data-room-reaction="clap">👏 拍手</button><button type="button" class="hk-btn ktv-guest-mic" id="ktvGuestMicBtn" aria-pressed="false" hidden>🎤 開麥合唱</button><div class="ktv-room-social-status" id="ktvRoomSocialStatus" role="status"></div></div><div id="ktvRoomEntryBody" hidden></div>`;
+    re.innerHTML = `<div class="ktv-room-head"><div class="ktv-room-meta"><strong>🚪 包廂</strong><div class="hk-note" id="ktvRoomEntryInfo">尚未開包廂</div></div><div class="ktv-room-actions"><button type="button" class="hk-btn primary" id="ktvRoomOpenBtn">🚪 開包廂・顯示 QR Code</button><button type="button" class="hk-btn primary" id="ktvRoomViewBtn" aria-expanded="false" hidden>查看 QR Code／連結</button><button type="button" class="hk-btn" id="ktvRoomCopyBtn" hidden>📋 複製手機點歌連結</button><button type="button" class="hk-btn primary" id="ktvRoomGoLibrary" hidden>🎵 去曲庫點歌</button></div></div><div class="ktv-room-social" id="ktvRoomSocial" hidden aria-label="包廂小動畫與來賓合唱"><button type="button" class="hk-btn" data-room-reaction="like">👍 點讚</button><button type="button" class="hk-btn" data-room-reaction="fireworks">🎆 煙火</button><button type="button" class="hk-btn" data-room-reaction="confetti">🎉 彩帶</button><button type="button" class="hk-btn" data-room-reaction="clap">👏 拍手</button><button type="button" class="hk-btn ktv-guest-mic" id="ktvGuestMicBtn" aria-pressed="false" hidden>🎤 開麥合唱</button><div class="ktv-room-social-status" id="ktvRoomSocialStatus" role="status"></div></div><div id="ktvRoomEntryBody" hidden></div>`;
     nav.after(re);
   }
   if (nav && !$("ktvQueueBelow")) {
@@ -2017,14 +2040,14 @@ function renderYtStatus() {
   if (recheck) recheck.onclick = () => window.open("https://www.youtube.com", "_blank", "noopener");
   if (clear) clear.onclick = () => { store.set("ytConfirmed", null); renderYtStatus(); };
 }
-const KTV_TABS = ["sing", "library", "practice", "record", "settings"];
+const KTV_TABS = ["sing", "library", "room", "practice", "record", "settings"];
 function showHkView(name) {
   if (name === "main") name = "sing";
   if (!KTV_TABS.includes(name)) name = "sing";
   const main = $("hkViewMain"), lib = $("hkViewLibrary");
   if (!main || !lib) return;
   document.body.dataset.ktvTab = name;
-  main.hidden = name === "sing" || name === "library";
+  main.hidden = name === "sing" || name === "library" || name === "room";
   lib.hidden = name !== "library";
   document.querySelectorAll("[data-ktv-view]").forEach((b) => {
     const on = b.dataset.ktvView === name;
@@ -2032,7 +2055,7 @@ function showHkView(name) {
   });
   try { history.replaceState(null, "", "#ktv-" + name); } catch {}
   if (name === "library" && !S.library.length) buildLibrary();
-  if (name === "library") renderRoom();
+  if (name === "room") renderRoom();
 }
 function bind() {
   renderYtStatus();
@@ -2051,7 +2074,8 @@ function bind() {
   $("ktvRoomOpenBtn").onclick = () => { openRoomEntry(); toast("✅ 包廂已開，請掃 QR Code 或複製手機點歌連結"); };
   $("ktvRoomViewBtn").onclick = () => { S.roomPanelOpen = !S.roomPanelOpen; renderRoom(); if (S.roomPanelOpen) $("ktvRoomEntry")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
   $("ktvRoomCopyBtn").onclick = () => { if (S.roomCode) copyRoomText(roomUrl("phone"), "手機點歌連結"); };
-  const hkRoomBtnEl=$("hkRoomBtn"); if(hkRoomBtnEl) hkRoomBtnEl.onclick = () => { showHkView("library"); openRoomEntry(); };
+  const goLibEl=$("ktvRoomGoLibrary"); if(goLibEl) goLibEl.onclick = () => showHkView("library");
+  const hkRoomBtnEl=$("hkRoomBtn"); if(hkRoomBtnEl) hkRoomBtnEl.onclick = () => { showHkView("room"); openRoomEntry(); };
   document.querySelectorAll("[data-room-reaction]").forEach((b) => b.onclick = () => sendRoomReaction(b.dataset.roomReaction));
   const guestMicBtn = $("ktvGuestMicBtn"); if (guestMicBtn) guestMicBtn.onclick = toggleGuestRoomMic;
   renderRoom();
