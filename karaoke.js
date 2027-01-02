@@ -412,6 +412,46 @@ dialog{max-height:94dvh}
 .hk-grid{padding:8px 0}
 }
 
+/* ===== 全面 UI 檢視重排：上方播放畫面、下方五分頁、直屏待唱填滿 ===== */
+main.wrap{display:flex!important;flex-direction:column;gap:10px;padding-top:10px;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+main .left{order:1} .ktv-tabs{order:2} #ktvQueueBelow{order:3} main .browser{order:4} #hkOverlay{order:5}
+.ktv-tabs{position:static!important;top:auto;background:transparent;backdrop-filter:none;padding:2px 0}
+.ktv-tab{min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.ktv-tab #hkQueueBadge{font-size:11px;font-weight:700;opacity:.85}
+body[data-ktv-tab="library"] main .left{display:block!important}
+body.hk-phone main .left{display:none!important}
+body.hk-tv .ktv-tabs,body.hk-tv #ktvQueueBelow,body.hk-tv header{display:none!important}
+#ktvQueueBelow{display:none;background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;width:100%;max-width:1020px;margin:0 auto;box-sizing:border-box}
+@media(orientation:portrait){body[data-ktv-tab="sing"]:not(.hk-tv):not(.hk-phone) #ktvQueueBelow{display:block}}
+@media(orientation:landscape){#ktvQueueBelow{display:none!important}}
+#ktvQueueBelow h3{margin:0 0 4px;font-size:17px}
+#ktvQueueBelow .hk-list{max-height:none}
+.ktv-queue-empty{color:#b8b5d6;line-height:1.6;margin:8px 0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #ffb340;outline-offset:2px}
+input,select,textarea{font-size:16px}
+.hk-note{color:#b8b5d6}
+.browser{height:auto!important;min-height:0!important;position:static!important}
+.results{max-height:62dvh}
+.hk-list{max-height:56dvh}
+@media(max-width:640px){
+ header .bar{height:52px} #brand{font-size:21px} #brand img{width:32px;height:32px}
+ .ktv-tab{min-height:52px;font-size:12.5px}
+ .stage{min-height:0}
+ .console .controls button{min-height:42px}
+ .hk-overlay-tools button{min-height:34px}
+ dialog{width:calc(100vw - 20px);max-height:92dvh;border-radius:18px}
+ .song button,.hk-song button{min-height:40px}
+ .bottombar{bottom:calc(10px + env(safe-area-inset-bottom))}
+}
+@media(max-height:520px) and (orientation:landscape){
+ header{display:none}
+ main.wrap{padding-top:6px;gap:6px}
+ .ktv-tab{min-height:38px;flex-direction:row;font-size:12px}
+ .stage{width:min(100%,calc((100dvh - 150px)*16/9));margin:0 auto}
+ .results{max-height:52dvh}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
 `;
 
 const HTML = `
@@ -717,12 +757,26 @@ function renderSongs() {
   $("hkSongs").querySelectorAll("[data-play]").forEach((b) => b.onclick = () => requestPlay(byId(b.dataset.play)));
   $("hkSongs").querySelectorAll("[data-queue]").forEach((b) => b.onclick = () => requestQueue({...byId(b.dataset.queue), version:b.dataset.ver}));
 }
+
+function renderPortraitQueue() {
+  const list = $("ktvQueueBelowList"); if (!list) return;
+  const q = window.KTV_MAIN?.queue?.() || S.queue || [];
+  const cur = window.KTV_MAIN?.current?.() || S.nowPlaying;
+  const info = $("ktvQueueBelowInfo");
+  if (info) info.textContent = cur?.title ? `· 演唱中：${cur.title}` : "";
+  const sig = JSON.stringify([cur?.title, q.map((x) => x.title + x.version)]);
+  if (list.dataset.sig === sig) return; list.dataset.sig = sig;
+  list.innerHTML = q.length ? q.map((x, i) => `<div class="hk-song"><div class="t"><b>${i + 1}. ${esc(x.title)}</b><small>${esc(x.artist || "")}・${hkVerLabel(x.version || (x.backingId ? "back" : "orig"), x)}</small></div><button type="button" class="hk-btn" data-pq-del="${i}" aria-label="移除待唱">✕</button></div>`).join("")
+    : `<p class="ktv-queue-empty">尚無待唱歌曲。去曲庫點幾首歌，這裡會依序顯示待唱清單，唱完自動接下一首。</p>`;
+  list.querySelectorAll("[data-pq-del]").forEach((b) => b.onclick = () => { window.KTV_MAIN?.removeQueue?.(+b.dataset.pqDel); setTimeout(renderQueue, 50); });
+}
 function saveQueue() { store.set("queue", S.queue); renderQueue(); broadcast({ type: "queue", queue: S.queue.map(publicSong), now: publicSong(S.nowPlaying) }); }
 function renderQueue() {
   if (window.KTV_MAIN) S.queue = window.KTV_MAIN.queue();
   updateSongOverlay();
   const el = $("hkQueue"); if (!el) return;
   const badge = $("hkQueueBadge"); if (badge) badge.textContent = S.queue.length ? `（待唱 ${S.queue.length}）` : "";
+  renderPortraitQueue();
   $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
   el.innerHTML = S.queue.length ? S.queue.map((s, i) => `
     <div class="hk-song"><div class="t"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category || "")}・${hkVerLabel(s.version || (s.backingId?"back":"orig"),s)}</small></div>
@@ -1189,7 +1243,16 @@ function buildOverlay() {
   div.innerHTML = HTML;
   (document.querySelector("main") || document.body).appendChild(div);
   const nav = div.querySelector(".ktv-tabs"), mainEl = document.querySelector("main");
-  if (nav && mainEl) mainEl.insertBefore(nav, mainEl.firstChild);
+  const leftEl = mainEl?.querySelector(".left");
+  if (nav && mainEl) { if (leftEl) leftEl.after(nav); else mainEl.insertBefore(nav, mainEl.firstChild); }
+  if (nav && !$("ktvQueueBelow")) {
+    const qp = document.createElement("section");
+    qp.id = "ktvQueueBelow"; qp.setAttribute("aria-label", "待唱已點歌曲");
+    qp.innerHTML = `<h3>📋 待唱已點 <span class="hk-note" id="ktvQueueBelowInfo"></span></h3><div class="hk-list" id="ktvQueueBelowList"></div><div class="hk-row" style="margin-top:10px"><button type="button" class="hk-btn primary" id="ktvQueueGoLibrary">🎵 去曲庫點歌</button><button type="button" class="hk-btn" id="ktvQueueNext">⏭ 下一首</button></div>`;
+    nav.after(qp);
+    qp.querySelector("#ktvQueueGoLibrary").onclick = () => showHkView("library");
+    qp.querySelector("#ktvQueueNext").onclick = () => window.KTV_MAIN?.next?.();
+  }
   // 面板歸位：練唱評分 vs 設定工具
   const panelOf = (id, tab) => { const p = $(id)?.closest(".hk-panel"); if (p) p.dataset.panel = tab; };
   ["hkNoteNow","hkScoreCard","hkMicBtn","hkBpm","hkScoreStart"].forEach((id) => panelOf(id, "practice"));
@@ -1220,6 +1283,7 @@ function openKaraoke() {
   S.open = true;
   if (!S.library.length) buildLibrary();
   renderQueue(); renderBeatDots();
+  if (!S._pqTimer) S._pqTimer = setInterval(renderPortraitQueue, 2000);
   requestAnimationFrame(loop);
 }
 function closeKaraoke() { /* 已整合進原頁面，不再關閉/離開模式 */ }
