@@ -864,6 +864,7 @@ function next(automatic = false) {
   choose(arr[automatic ? Math.floor(Math.random() * arr.length) : (i + 1) % arr.length])
 }
 function finish() {
+  window.dispatchEvent(new CustomEvent('ktv-song-ended'))
   if (!playing && curError) return
   playing = false
   lastPlay = 0
@@ -1371,6 +1372,33 @@ window.addEventListener('pagehide', () => {
   music.panic(true)
   room.shutdown()
 })
+/* 單一播放器橋接：字幕/音高/評分模組共用本播放器與同一首歌狀態，不另建播放器 */
+const externalSong = (s) => {
+  const found = song(s.id) || byVideo(s.videoId) || byVideo(s.backingId)
+  if (found) return found
+  const ext = { id: String(s.id || 'yt' + (s.videoId || s.backingId)), title: s.title || 'YouTube MV', artist: s.artist || '', cat: s.category || '自選', v: [s.videoId || '', s.backingId || ''], labels: ['官方MV', '官方伴唱'], note: s.note || '' }
+  state.extra = [ext, ...state.extra.filter((x) => x.id !== ext.id)]
+  store('extra')
+  return ext
+}
+window.KTV_MAIN = {
+  current: () => ({ id: now.id, title: now.title, artist: now.artist, videoId: now.v?.[0] || null, backingId: now.v?.[1] || null, version: idx % 2 === 1 ? 'back' : 'orig', note: now.note || '', started, playing }),
+  queue: () => state.queue.map((q) => { const s = song(q.id); return s ? { id: s.id, title: s.title, artist: s.artist, videoId: s.v?.[0] || null, backingId: s.v?.[1] || null, version: (q.version ?? 1) % 2 === 1 ? 'back' : 'orig', note: s.note || '' } : null }).filter(Boolean),
+  getTime: () => pos(),
+  getDuration: () => duration(),
+  isPlaying: () => playing,
+  seek: (t) => seek(t),
+  playPause: () => playPause(),
+  next: () => next(),
+  switchVersion: (v) => switchTo(v === 'back' ? 1 : 0),
+  playExternal: (s) => { const ext = externalSong(s); choose(ext, s.version === 'back' ? 1 : s.version === 'orig' ? 0 : undefined); window.scrollTo({ top: 0, behavior: 'smooth' }) },
+  enqueueExternal: (s) => { const ext = externalSong(s); enqueue(ext.id, false, '', s.version === 'back' ? 1 : 0) },
+  removeQueue: (i) => handleQ('remove', i),
+  clearQueue: () => changeQ([], true),
+  shuffleQueue: () => changeQ([...state.queue].sort(() => Math.random() - 0.5)),
+  landscape: () => fullscreen(true),
+}
+
 repaint()
 room.init()
 if (!location.hash.includes('join=') && !isGuest()) {
@@ -1607,20 +1635,26 @@ function changeMode(mode) {
   if (!started && !now.local) idx = prefer(now)
   updatePlayer()
 }
-async function fullscreen() {
+async function fullscreen(landscape = false) {
   let t = $('#theater')
   if (document.fullscreenElement) {
+    try { screen.orientation?.unlock?.() } catch {}
     await document.exitFullscreen()
     return
   }
   if (t.classList.contains('fakefull')) {
-    t.classList.remove('fakefull')
+    t.classList.remove('fakefull', 'landscapeFake')
+    try { screen.orientation?.unlock?.() } catch {}
     return
   }
   try {
     await t.requestFullscreen()
   } catch {
     t.classList.add('fakefull')
+    if (landscape) t.classList.add('landscapeFake')
+  }
+  if (landscape) {
+    try { await screen.orientation?.lock?.('landscape') } catch { say('請將手機打橫，即可橫屏歡唱') }
   }
 }
 function searchVoice() {
@@ -1892,6 +1926,9 @@ function act(a, id = '', target) {
       break
     case 'full':
       fullscreen()
+      break
+    case 'landscape':
+      fullscreen(true)
       break
     case 'mute':
       setVol(opts.volume || 80, opts.volume ? !muted : false)
