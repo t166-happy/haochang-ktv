@@ -2152,5 +2152,12 @@ body.remote #premiumBtn,
 /* 橫屏：全螢幕鎖定 landscape；不支援鎖定時直向裝置以旋轉舞台呈現 */
 #theater.fakefull.landscapeFake{inset:auto;top:50%;left:50%;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(90deg)}
 @media (orientation:landscape){#theater.fakefull.landscapeFake{inset:0;top:auto;left:auto;width:100%;height:100dvh;transform:none}}
-#stage .hk-lyrics,#stage .hk-pitch-overlay,#stage .hk-overlay-tools{position:absolute}
+#stage .hk-lyrics,#stage .hk-pitch-overlay{position:absolute;inset:auto;left:0;right:0;width:auto;background:transparent!important;border:0;box-shadow:none}
+#stage .hk-lyrics{bottom:0;height:auto}
+#stage .hk-pitch-overlay{bottom:56px;height:60px}
+#stage .hk-overlay-tools{display:none!important}
+.hk-overlay-tools{position:static!important;inset:auto!important;width:auto!important;height:auto!important}
+.hk-overlay-tools button{flex:0 0 auto!important;height:28px!important;min-height:28px!important;max-height:28px}
+#songOverlay>div{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
+@media(max-height:520px) and (orientation:landscape){#stage .hk-pitch-overlay{bottom:42px;height:42px}}
 #landscapeBtn{white-space:nowrap}

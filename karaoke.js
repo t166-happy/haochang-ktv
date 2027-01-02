@@ -229,13 +229,17 @@ const CSS = `
 .hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
 .hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
 .hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
-.hk-lyrics{position:absolute;left:0;right:0;bottom:0;z-index:5;pointer-events:none;background:transparent;padding:34px 16px 14px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
+.hk-lyrics{position:absolute;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;z-index:5;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:6px 12px 8px;text-align:center;text-shadow:0 2px 8px #000,0 0 3px #000}
 .hk-lyrics[hidden]{display:none}
-.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:118px;z-index:4;pointer-events:none;background:transparent;padding:0 10px}
+.hk-pitch-overlay{position:absolute;left:0;right:0;bottom:56px;top:auto;width:auto;height:60px;z-index:4;pointer-events:none;background:transparent!important;border:0;box-shadow:none;padding:0 10px}
 .hk-pitch-overlay[hidden]{display:none}
-.hk-pitch-overlay canvas{width:100%;height:86px;display:block;background:transparent;border:0}
-.hk-overlay-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
-.hk-overlay-tools button{background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:3px 9px;font-size:11px;line-height:1.5;min-height:0;cursor:pointer}
+.hk-pitch-overlay canvas{width:100%;height:60px;display:block;background:transparent!important;border:0}
+.hk-overlay-tools{position:static!important;inset:auto!important;width:auto!important;height:auto!important;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center;margin:0;padding:0 0 10px;background:transparent}
+#stage .hk-overlay-tools{display:none!important}
+#stage .hk-lyrics,#stage .hk-pitch-overlay{inset:auto;left:0;right:0;width:auto}
+#stage .hk-lyrics{bottom:0;height:auto}
+#stage .hk-pitch-overlay{bottom:56px;height:60px}
+.hk-overlay-tools button{flex:0 0 auto!important;align-self:center;width:auto!important;height:28px!important;min-height:28px!important;max-height:28px;background:rgba(255,255,255,.06);color:#d8d5f2;border:1px solid #3f3f6e;border-radius:999px;padding:0 10px;font-size:11px;line-height:1;cursor:pointer}
 .hk-overlay-tools button.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
 body.hk-tv .hk-overlay-tools{display:none}
 #songOverlay,#songOverlay>div,#lyrics{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
@@ -273,7 +277,7 @@ body.hk-tv .hk-overlay-tools{display:none}
 .hk-dot{width:20px;height:20px;border-radius:50%;background:#2b2b44;transition:transform .08s,background .08s}
 .hk-dot.on{background:#ffb340;transform:scale(1.35)}
 .hk-dot.bar{background:#3a3a5c}.hk-dot.bar.on{background:#ff5d8f}
-#hkPitch{width:100%;height:190px;background:transparent;border:0;display:block}
+#hkPitch{width:100%;height:60px;background:transparent!important;border:0;display:block}
 .hk-big{font-size:30px;font-weight:800}
 .hk-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .hk-song{display:flex;gap:8px;align-items:center;background:#0d0d16;border:1px solid #2b2b44;border-radius:10px;padding:8px 10px}
@@ -301,8 +305,8 @@ body.hk-tv .hk-line{font-size:64px!important}
 body.hk-phone .hk-main .hk-panel:not(.hk-keep){display:none}
 
 /* ===== 全站分頁整理：歌唱清爽、功能各歸分頁、移除重複入口 ===== */
-.ktv-tabs{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:0;z-index:60;background:rgba(13,13,22,.96);padding:10px 0;backdrop-filter:blur(6px)}
-.ktv-tab{flex:1;min-width:118px;background:#1b1b33;color:#d8d5f2;border:1px solid #3f3f6e;border-radius:12px;padding:12px 10px;cursor:pointer;font-size:16px;font-weight:800}
+.ktv-tabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;width:100%;box-sizing:border-box;position:sticky;top:0;z-index:60;background:rgba(13,13,22,.96);padding:10px 0;backdrop-filter:blur(6px)}
+.ktv-tab{min-width:0;width:100%;box-sizing:border-box;background:#1b1b33;color:#d8d5f2;border:1px solid #3f3f6e;border-radius:12px;padding:10px 2px;cursor:pointer;font-size:15px;font-weight:800;white-space:normal;line-height:1.3;text-align:center}
 .ktv-tab.active{background:#ffb340;color:#241a00;border-color:#ffb340}
 #hkOverlay{grid-column:1/-1;margin-top:0}
 main.wrap{grid-template-columns:minmax(0,1fr)!important}
@@ -332,7 +336,39 @@ body.hk-tv .ktv-tabs{display:none!important}
 body.hk-tv main .browser{display:none!important}
 body.hk-phone .ktv-tab:not([data-ktv-view="library"]){display:none}
 body.hk-phone main .browser,body.hk-phone main .left{display:none!important}
-@media(max-width:640px){.ktv-tab{min-width:0;font-size:14px;padding:10px 4px}}
+@media(max-width:640px){
+.ktv-tabs{gap:4px;padding:8px 0}
+.ktv-tab{min-width:0;font-size:12.5px;padding:8px 1px;border-radius:10px}
+.console .controls{flex-wrap:wrap;justify-content:center;row-gap:8px;padding:8px 4px;min-height:0}
+.console .transport{order:1}
+.console .sound{order:2;width:auto}
+.console .sound input{display:none}
+.console .duo{order:3;flex:1 1 100%;justify-content:center;box-sizing:border-box}
+.console .duo button{flex:1 1 0;min-width:0;padding:0 6px;font-size:14px}
+#landscapeBtn{order:4}
+.console .controls>#fs{order:5}
+#singBar{flex-wrap:wrap;justify-content:center}
+#singBar button{flex:1 1 30%;min-width:0;padding:0 4px;font-size:13px}
+.hk-line{font-size:clamp(18px,5.2vw,26px)}
+.hk-song-overlay{max-width:76%}
+.ktv-tools{justify-content:center}
+.ktv-tools button{flex:0 1 auto;min-width:0;padding:0 10px;font-size:13px}
+.hk-row{justify-content:center}
+.hk-panel .hk-row button{flex:0 1 auto;min-width:0}
+.hk-inline input[type=text],.hk-inline input[type=search]{min-width:0}
+header .bar{justify-content:center}
+}
+@media(max-height:520px) and (orientation:landscape){
+.ktv-tabs{padding:4px 0;gap:4px}
+.ktv-tab{font-size:12px;padding:5px 2px;border-radius:9px}
+#stage .hk-pitch-overlay{bottom:42px;height:42px}
+.hk-pitch-overlay canvas,#hkPitch{height:42px}
+.hk-lyrics{padding:2px 10px 4px}
+.hk-line{font-size:20px}
+.hk-next{display:none}
+.console .controls{flex-wrap:nowrap;min-height:0;padding:4px}
+.hk-overlay-tools{padding-bottom:4px}
+}
 `;
 
 const HTML = `
