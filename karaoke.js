@@ -500,8 +500,10 @@ main .left,main .browser,#hkOverlay{max-width:1020px;margin-left:auto;margin-rig
 #hkRoomPanel{display:none!important}
 #ktvLibraryTools [data-go="room"]{display:none!important}
 body[data-ktv-tab="library"] #ktvQueueBelow{display:none!important}
-.browser{overflow:hidden}
-.results{overscroll-behavior:contain;min-height:0}
+.browser{overflow:hidden!important;contain:layout paint}
+.results{overscroll-behavior:contain;min-height:0;overflow-y:auto!important;overflow-x:hidden!important;flex:0 1 auto}
+.hk-list{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain}
+#hkOverlay{overflow:hidden}
 .hk-view,.hk-panel,.hk-grid,.hk-main{min-width:0;max-width:100%;box-sizing:border-box}
 .hk-panel{overflow-wrap:anywhere}
 .hk-row>*{min-width:0}
@@ -677,7 +679,6 @@ const HTML = `
 </div>
 </div>
 <div class="hk-view" id="hkViewLibrary" hidden>
-  <div class="ktv-tools" id="ktvLibraryTools"><button class="hk-btn primary" id="hkRoomBtn" type="button">🚪 開包廂・QR Code／連結</button><span id="hkRole" class="hk-note"></span></div>
   <p class="hk-note" style="margin:0 0 12px">上方歌本搜尋歌手/歌名點歌（歌庫・待唱・收藏・最近）；開包廂按上方「🚪 開包廂・QR Code／連結」，已開包廂會顯示包廂碼，按「查看 QR Code／連結」即可掃碼或複製連結。播放後切到「🎤 歌唱」分頁。</p>
   <div class="hk-panel" id="hkLibraryPanel">
     <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
@@ -704,10 +705,6 @@ const HTML = `
       <button class="hk-btn" id="hkShuffle" type="button">🔀 隨機排序</button>
       <button class="hk-btn" id="hkClearQueue" type="button">清空佇列</button>
     </div>
-  </div>
-  <div class="hk-panel" id="hkRoomPanel" hidden>
-    <h3>🚪 包廂資訊（QR Code／連結）</h3>
-    <div id="hkRoomBody"></div>
   </div>
 </div>`;
 
@@ -1387,8 +1384,7 @@ function bindRoomPanel(prefix) {
   if (leave) leave.onclick = () => { S.roomCode = null; S.role = "host"; S.roomPanelOpen = false; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); };
 }
 function renderRoom() {
-  const panel = $("hkRoomPanel"); if (!panel) return;
-  panel.hidden = true; // 包廂區只保留分頁下方常駐入口，避免曲庫內再出現一份與歌曲列表重疊/重複
+  // 包廂區只保留分頁下方常駐入口，曲庫內不再有第二份包廂區（避免重複/重疊）
   const roleLabel = ROOM_ROLE_LABEL[S.role] || S.role;
   const roleEl = $("hkRole");
   if (roleEl) roleEl.textContent = S.roomCode ? `・✅ 已開包廂 ${S.roomCode}（${roleLabel}）` : "・尚未開包廂";
@@ -1401,8 +1397,6 @@ function renderRoom() {
   if (viewBtn) { viewBtn.hidden = !S.roomCode; viewBtn.textContent = S.roomPanelOpen ? "收起 QR Code／連結" : "查看 QR Code／連結"; viewBtn.setAttribute("aria-expanded", S.roomPanelOpen ? "true" : "false"); }
   if (copyBtn) copyBtn.hidden = !S.roomCode;
   if (entryBody) { entryBody.hidden = !S.roomPanelOpen; entryBody.innerHTML = roomPanelHTML("ktvEntry"); bindRoomPanel("ktvEntry"); }
-  $("hkRoomBody").innerHTML = roomPanelHTML("hk");
-  bindRoomPanel("hk");
 }
 function setRole(role, code) {
   joinRoom(code, role);
@@ -1481,8 +1475,7 @@ function buildOverlay() {
   ["hkYtStatus","hkAutoLrc"].forEach((id) => panelOf(id, "settings"));
   // 既有按鈕歸位（移動節點，事件委派不變），消除首頁/頁首重複入口
   const move = (sel, target) => { const el = document.querySelector(sel), t = $(target); if (el && t) t.appendChild(el); };
-  move('header [data-go="add"]', "ktvLibraryTools");
-  move('header [data-go="room"]', "ktvLibraryTools");
+  // 加歌/包廂按鈕留在頁首，不搬進曲庫（避免與歌曲列表重疊）
   move('header [data-go="tv"]', "ktvSettingsTools");
   move('header [data-go="premium"]', "ktvSettingsTools");
   move('header [data-go="settings"]', "ktvSettingsTools");
@@ -1564,7 +1557,7 @@ function bind() {
   $("ktvRoomOpenBtn").onclick = () => { openRoomEntry(); toast("✅ 包廂已開，請掃 QR Code 或複製手機點歌連結"); };
   $("ktvRoomViewBtn").onclick = () => { S.roomPanelOpen = !S.roomPanelOpen; renderRoom(); if (S.roomPanelOpen) $("ktvRoomEntry")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
   $("ktvRoomCopyBtn").onclick = () => { if (S.roomCode) copyRoomText(roomUrl("phone"), "手機點歌連結"); };
-  $("hkRoomBtn").onclick = () => { showHkView("library"); openRoomEntry(); };
+  const hkRoomBtnEl=$("hkRoomBtn"); if(hkRoomBtnEl) hkRoomBtnEl.onclick = () => { showHkView("library"); openRoomEntry(); };
   renderRoom();
   // 曲庫
   $("hkSearch").oninput = renderSongs;

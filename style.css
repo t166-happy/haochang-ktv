@@ -2161,3 +2161,12 @@ body.remote #premiumBtn,
 #songOverlay>div{background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
 @media(max-height:520px) and (orientation:landscape){#stage .hk-pitch-overlay{bottom:56px;height:36px}#stage .hk-lyrics{padding-bottom:calc(4px + env(safe-area-inset-bottom))}}
 #landscapeBtn{white-space:nowrap}
+
+/* ===== PWA 歌庫不重疊硬化 v12：列表只在自己框內捲動，永不外溢 ===== */
+html,body{overflow-x:hidden}
+.browser{overflow:hidden!important;contain:layout paint}
+.results{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain;min-height:0;flex:0 1 auto;max-height:62dvh}
+.hk-list{overflow-y:auto!important;overflow-x:hidden!important;overscroll-behavior:contain}
+#hkOverlay{overflow:hidden}
+@media(orientation:portrait){.results{max-height:56dvh}.hk-list{max-height:52dvh}}
+@media(max-height:520px) and (orientation:landscape){.results{max-height:44dvh}.hk-list{max-height:40dvh}.browser{height:auto;min-height:0;position:static}}
