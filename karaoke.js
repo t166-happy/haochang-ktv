@@ -1,0 +1,1199 @@
+// 好唱 KTV — 字幕伴唱模式（karaoke.js）
+// MV 單影片（YouTube IFrame 官方嵌入）＋ LRC 逐字導唱 ＋ 本機音檔去人聲
+// ＋ 麥克風即時音高/節拍/評分 ＋ 擴充曲庫點歌 ＋ 包廂（電視投影/手機點歌）
+// 自包含模組：不修改 app.js 既有邏輯，只在 index.html 加入口按鈕與本檔。
+// 說明與限制見 KARAOKE.md。
+import { extraSongs, collections, categoryOrder } from "./library.js";
+
+/* ================= 純函式（可單元測試） ================= */
+
+export function extractYouTubeId(input) {
+  if (!input) return null;
+  const s = String(input).trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = s.match(
+    /(?:youtube(?:-nocookie)?\.com\/(?:watch\?[^#]*v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/|music\.youtube\.com\/watch\?[^#]*v=)([A-Za-z0-9_-]{11})/
+  );
+  return m ? m[1] : null;
+}
+
+export function extractPlaylistId(input) {
+  if (!input) return null;
+  const m = String(input).match(/[?&]list=([A-Za-z0-9_-]+)/);
+  return m ? m[1] : null;
+}
+
+const TS_RE = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+const WORD_RE = /<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>/g;
+function tsToSec(min, sec, frac) {
+  let f = 0;
+  if (frac) f = Number(frac) / Math.pow(10, frac.length);
+  return Number(min) * 60 + Number(sec) + f;
+}
+
+// 解析 LRC：逐行時間戳（可多個）、[offset:毫秒]、Enhanced LRC 逐字 <mm:ss.xx>
+export function parseLRC(text) {
+  const meta = {};
+  let offset = 0;
+  const lines = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const metaM = line.match(/^\[([a-zA-Z#]+):([^\]]*)\]$/);
+    if (metaM && !/^\d+$/.test(metaM[1])) {
+      meta[metaM[1].toLowerCase()] = metaM[2].trim();
+      if (metaM[1].toLowerCase() === "offset") offset = (parseFloat(metaM[2]) || 0) / 1000;
+      continue;
+    }
+    const stamps = [...line.matchAll(TS_RE)];
+    if (!stamps.length) continue;
+    const body = line.replace(TS_RE, "").trim();
+    for (const st of stamps) {
+      const start = tsToSec(st[1], st[2], st[3]) + offset;
+      lines.push({ start, text: body.replace(WORD_RE, ""), words: parseWords(body, start, offset) });
+    }
+  }
+  lines.sort((a, b) => a.start - b.start);
+  for (let i = 0; i < lines.length; i++) {
+    const next = lines[i + 1];
+    lines[i].end = next ? next.start : lines[i].start + 5;
+    if (!lines[i].words.length) lines[i].words = estimateWords(lines[i]);
+    else for (let j = 0; j < lines[i].words.length; j++) {
+      const w = lines[i].words[j];
+      w.end = lines[i].words[j + 1] ? lines[i].words[j + 1].start : lines[i].end;
+    }
+  }
+  return { meta, offset, lines };
+}
+function parseWords(body, lineStart, offset) {
+  const parts = body.split(WORD_RE); // [前綴, min, sec, frac, 文字, min, ...]
+  if (parts.length < 5) return [];
+  const words = [];
+  if (parts[0].trim()) words.push({ start: lineStart, text: parts[0] });
+  for (let i = 1; i + 3 < parts.length + 1 && i + 3 <= parts.length - 1; i += 4) {
+    const t = tsToSec(parts[i], parts[i + 1], parts[i + 2]) + offset;
+    const txt = parts[i + 3] || "";
+    if (txt) words.push({ start: t, text: txt });
+  }
+  return words;
+}
+function estimateWords(line) {
+  const chars = Array.from(line.text);
+  if (!chars.length) return [];
+  const dur = Math.max(0.4, Math.min(line.end - line.start, 12)) * 0.92;
+  const per = dur / chars.length;
+  return chars.map((c, i) => ({ start: line.start + i * per, end: line.start + (i + 1) * per, text: c }));
+}
+
+export const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export function freqToMidi(f) { return 69 + 12 * Math.log2(f / 440); }
+export function midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+export function midiToName(m) {
+  const r = Math.round(m);
+  return NOTE_NAMES[((r % 12) + 12) % 12] + (Math.floor(r / 12) - 1);
+}
+export function nameToMidi(name) {
+  const m = String(name).trim().match(/^([A-Ga-g])(#|b)?(-?\d)$/);
+  if (!m) return null;
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+  const acc = m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0;
+  return base + acc + (Number(m[3]) + 1) * 12;
+}
+
+// 自相關音高偵測（YIN 的簡化版：正規化自相關＋拋物線內插）
+export function detectPitch(buf, sampleRate, minFreq = 65, maxFreq = 1200) {
+  const n = buf.length;
+  let rms = 0;
+  for (let i = 0; i < n; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / n);
+  if (rms < 0.008) return { freq: 0, rms, clarity: 0 };
+  const minLag = Math.floor(sampleRate / maxFreq);
+  const maxLag = Math.min(n - 2, Math.ceil(sampleRate / minFreq));
+  // 差分函數（YIN）取第一個低於門檻的谷值，避免八度錯誤
+  const diff = new Float32Array(maxLag + 1);
+  for (let lag = 1; lag <= maxLag; lag++) {
+    let sum = 0;
+    for (let i = 0; i + lag < n; i++) { const d = buf[i] - buf[i + lag]; sum += d * d; }
+    diff[lag] = sum;
+  }
+  const cmnd = new Float32Array(maxLag + 1);
+  cmnd[0] = 1;
+  let running = 0;
+  for (let lag = 1; lag <= maxLag; lag++) {
+    running += diff[lag];
+    cmnd[lag] = running ? diff[lag] * lag / running : 1;
+  }
+  let lag = -1;
+  for (let l = minLag; l <= maxLag; l++) {
+    if (cmnd[l] < 0.12) {
+      while (l + 1 <= maxLag && cmnd[l + 1] < cmnd[l]) l++;
+      lag = l; break;
+    }
+  }
+  if (lag < 0) { // 退而求其次：全域最小值且夠清楚才採用
+    let best = 1;
+    for (let l = minLag; l <= maxLag; l++) if (cmnd[l] < best) { best = cmnd[l]; lag = l; }
+    if (best > 0.35) return { freq: 0, rms, clarity: 1 - best };
+  }
+  // 拋物線內插微調 lag
+  let shift = 0;
+  if (lag > 0 && lag < maxLag) {
+    const a = cmnd[lag - 1], b = cmnd[lag], c = cmnd[lag + 1];
+    const denom = a + c - 2 * b;
+    if (denom) shift = 0.5 * (a - c) / denom;
+  }
+  return { freq: sampleRate / (lag + shift), rms, clarity: 1 - cmnd[lag] };
+}
+
+// 目標旋律譜： "C4:1 D4:1 E4:2 G4:1 R:1"（音名:拍數，R=休止）或每行一音
+export function parseMelody(text) {
+  const notes = [];
+  let beat = 0;
+  for (const tok of String(text || "").split(/[\s,;|]+/).filter(Boolean)) {
+    const m = tok.match(/^([A-Ga-g][#b]?-?\d|R|r)(?::(\d+(?:\.\d+)?))?$/);
+    if (!m) continue;
+    const beats = m[2] ? parseFloat(m[2]) : 1;
+    if (/^[Rr]$/.test(m[1])) { beat += beats; continue; }
+    const midi = nameToMidi(m[1]);
+    if (midi == null) continue;
+    notes.push({ midi, label: m[1].toUpperCase(), startBeat: beat, beats });
+    beat += beats;
+  }
+  return { notes, totalBeats: beat };
+}
+
+export function scoreFromCents(cents) {
+  const a = Math.abs(cents);
+  if (a <= 25) return 100;
+  if (a <= 50) return 100 - (a - 25) * 0.8;        // 50¢ → 80
+  if (a <= 100) return 80 - (a - 50) * 0.8;        // 100¢ → 40
+  if (a <= 200) return 40 - (a - 100) * 0.4;       // 200¢ → 0
+  return 0;
+}
+export function gradeForScore(score) {
+  if (score >= 90) return "S";
+  if (score >= 80) return "A";
+  if (score >= 65) return "B";
+  return "C";
+}
+export function makeRoomCode() {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let s = "";
+  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
+  return s;
+}
+
+/* ================= 介面 ================= */
+const CSS = `
+.hk-overlay{position:fixed;inset:0;z-index:9999;background:#0d0d16;color:#f4f2ff;overflow:auto;font-family:system-ui,"Noto Sans TC",sans-serif}
+.hk-overlay[hidden]{display:none}
+.hk-head{position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;padding:10px 14px;background:rgba(13,13,22,.94);border-bottom:1px solid #2b2b44}
+.hk-head h2{font-size:18px;margin:0;flex:1}
+.hk-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:14px;padding:14px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){.hk-grid{grid-template-columns:1fr}}
+.hk-stage{background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;position:relative}
+.hk-stage iframe,.hk-stage video{width:100%;height:100%;border:0;display:block}
+.hk-stage .hk-empty{position:absolute;inset:0;display:grid;place-items:center;color:#9a97b8;text-align:center;padding:20px}
+.hk-lyrics{background:linear-gradient(180deg,#191930,#11111f);border:1px solid #2b2b44;border-radius:14px;padding:18px 14px;text-align:center;margin-top:12px;min-height:118px}
+.hk-line{font-weight:800;line-height:1.35;letter-spacing:.02em;word-break:break-all}
+.hk-line .w{background-clip:text;-webkit-background-clip:text;color:transparent}
+.hk-next{opacity:.55;margin-top:8px;font-size:.62em}
+.hk-progress{height:5px;background:#2b2b44;border-radius:3px;margin-top:12px;overflow:hidden}
+.hk-progress i{display:block;height:100%;background:#ffb340;width:0}
+.hk-panel{background:#151527;border:1px solid #2b2b44;border-radius:14px;padding:14px;margin-bottom:12px}
+.hk-panel h3{margin:0 0 10px;font-size:15px}
+.hk-panel label{display:block;font-size:13px;color:#b9b6d6;margin:8px 0 4px}
+.hk-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hk-overlay input[type=text],.hk-overlay input[type=search],.hk-overlay input[type=number],.hk-overlay textarea,.hk-overlay select{background:#0d0d16;color:#f4f2ff;border:1px solid #3a3a5c;border-radius:9px;padding:9px 10px;font-size:14px;width:100%;box-sizing:border-box}
+.hk-overlay textarea{min-height:86px;resize:vertical}
+.hk-btn{background:#26264a;color:#f4f2ff;border:1px solid #3f3f6e;border-radius:9px;padding:9px 13px;cursor:pointer;font-size:14px}
+.hk-btn:hover{background:#30305c}.hk-btn.primary{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
+.hk-btn.active{background:#ffb340;color:#241a00;border-color:#ffb340;font-weight:700}
+.hk-btn:disabled{opacity:.45;cursor:not-allowed}
+.hk-note{font-size:12.5px;color:#9a97b8;line-height:1.65}
+.hk-note a{color:#ffc978}
+.hk-beats{display:flex;gap:10px;align-items:center;margin:8px 0}
+.hk-dot{width:20px;height:20px;border-radius:50%;background:#2b2b44;transition:transform .08s,background .08s}
+.hk-dot.on{background:#ffb340;transform:scale(1.35)}
+.hk-dot.bar{background:#3a3a5c}.hk-dot.bar.on{background:#ff5d8f}
+#hkPitch{width:100%;height:190px;background:#0a0a14;border:1px solid #2b2b44;border-radius:12px;display:block}
+.hk-big{font-size:30px;font-weight:800}
+.hk-list{max-height:340px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.hk-song{display:flex;gap:8px;align-items:center;background:#0d0d16;border:1px solid #2b2b44;border-radius:10px;padding:8px 10px}
+.hk-song .t{flex:1;min-width:0}.hk-song .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hk-song .t small{color:#9a97b8}
+.hk-chip{border:1px solid #3f3f6e;background:#1b1b33;color:#d8d5f2;border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px}
+.hk-chip.active{background:#ffb340;color:#241a00;font-weight:700;border-color:#ffb340}
+.hk-score{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;text-align:center}
+.hk-score .cell{background:#0d0d16;border:1px solid #2b2b44;border-radius:12px;padding:12px}
+.hk-grade{font-size:64px;font-weight:900;color:#ffb340;line-height:1}
+.hk-bar{height:9px;background:#2b2b44;border-radius:5px;overflow:hidden;margin-top:6px}
+.hk-bar i{display:block;height:100%;background:#ffb340}
+.hk-qr{background:#fff;padding:10px;border-radius:12px;width:220px;height:220px}
+.hk-roomcode{font-size:34px;font-weight:900;letter-spacing:.18em;color:#ffb340}
+body.hk-tv .hk-side{display:none}
+body.hk-tv .hk-grid{grid-template-columns:1fr;max-width:none}
+body.hk-tv .hk-line{font-size:64px!important}
+body.hk-phone .hk-main .hk-panel:not(.hk-keep){display:none}
+`;
+
+const HTML = `
+<div class="hk-head">
+  <h2>🎤 字幕伴唱模式 <span id="hkRole" class="hk-note"></span></h2>
+  <button class="hk-btn" id="hkTvBtn" type="button">📺 電視投影</button>
+  <button class="hk-btn" id="hkRoomBtn" type="button">包廂</button>
+  <button class="hk-btn" id="hkClose" type="button">✕ 關閉</button>
+</div>
+<div class="hk-grid">
+ <div class="hk-main">
+  <div class="hk-stage" id="hkStage">
+    <div class="hk-empty" id="hkEmpty">從右邊曲庫點歌，或貼上 YouTube 連結載入 MV<br>（官方嵌入播放，不下載影片）</div>
+    <div id="hkPlayerMount" style="width:100%;height:100%"></div>
+    <audio id="hkAudio" controls style="display:none;width:100%"></audio>
+  </div>
+  <div class="hk-lyrics" aria-live="off">
+    <div class="hk-line" id="hkLine">尚未載入歌詞</div>
+    <div class="hk-line hk-next" id="hkNext"></div>
+    <div class="hk-progress"><i id="hkLineBar"></i></div>
+  </div>
+  <div class="hk-panel">
+    <h3>🎯 音高與節拍 <span class="hk-note">橫線＝目標音高，曲線＝你唱的音高</span></h3>
+    <canvas id="hkPitch" width="900" height="190"></canvas>
+    <div class="hk-row" style="margin-top:8px">
+      <span class="hk-big" id="hkNoteNow">—</span>
+      <span id="hkCents" class="hk-note">開啟麥克風後顯示音準偏差（cents）</span>
+      <span style="flex:1"></span>
+      <span class="hk-note">即時分數</span><span class="hk-big" id="hkLiveScore">—</span>
+    </div>
+    <div class="hk-beats" id="hkBeats"><span class="hk-note">節拍</span></div>
+    <div class="hk-progress"><i id="hkBeatBar"></i></div>
+  </div>
+  <div class="hk-panel hk-keep" id="hkQueuePanel">
+    <h3>📋 點歌佇列 <span class="hk-note" id="hkQueueInfo"></span></h3>
+    <div class="hk-list" id="hkQueue" style="max-height:220px"></div>
+    <div class="hk-row" style="margin-top:8px">
+      <button class="hk-btn" id="hkSkip" type="button">⏭ 下一首</button>
+      <button class="hk-btn" id="hkShuffle" type="button">🔀 隨機排序</button>
+      <button class="hk-btn" id="hkClearQueue" type="button">清空佇列</button>
+    </div>
+  </div>
+  <div class="hk-panel" id="hkScoreCard" hidden>
+    <h3>🏆 演唱成績單</h3>
+    <div id="hkScoreBody"></div>
+  </div>
+ </div>
+ <div class="hk-side">
+  <div class="hk-panel" id="hkLibraryPanel">
+    <h3>🎵 曲庫點歌 <span class="hk-note" id="hkLibInfo"></span></h3>
+    <input type="search" id="hkSearch" placeholder="搜尋歌手姓名或歌曲名稱…" aria-label="搜尋歌手或歌名">
+    <div class="hk-row" id="hkCats" style="margin-top:8px"></div>
+    <div class="hk-list" id="hkSongs"></div>
+    <details style="margin-top:10px"><summary class="hk-note">＋ 新增歌曲到曲庫（存本機）／匯入匯出</summary>
+      <label>歌名</label><input type="text" id="hkNewTitle">
+      <label>歌手</label><input type="text" id="hkNewArtist">
+      <label>YouTube 連結（歌手 MV）</label><input type="text" id="hkNewUrl" placeholder="https://www.youtube.com/watch?v=…">
+      <label>分類</label><input type="text" id="hkNewCat" value="我的新增">
+      <div class="hk-row" style="margin-top:8px">
+        <button class="hk-btn primary" id="hkAddSong" type="button">加入曲庫</button>
+        <button class="hk-btn" id="hkExport" type="button">匯出 JSON</button>
+        <label class="hk-btn" style="margin:0">匯入 JSON<input type="file" id="hkImport" accept=".json,application/json" hidden></label>
+      </div>
+    </details>
+  </div>
+  <div class="hk-panel" id="hkRoomPanel" hidden>
+    <h3>🚪 包廂模式</h3>
+    <div id="hkRoomBody"></div>
+  </div>
+  <div class="hk-panel">
+    <h3>▶️ MV 單影片</h3>
+    <div id="hkYtStatus" style="border:1px solid #2b2b44;border-radius:10px;padding:10px;margin-bottom:10px"></div>
+    <label>YouTube 連結（原唱 MV）</label>
+    <div class="hk-row"><input type="text" id="hkYtUrl" placeholder="貼上 YouTube 連結" style="flex:1">
+    <button class="hk-btn primary" id="hkLoadYt" type="button">載入</button></div>
+    <label>伴唱版連結（可選，切換時保留進度）</label>
+    <input type="text" id="hkBackUrl" placeholder="伴唱／KTV 版 YouTube 連結">
+    <div class="hk-row" style="margin-top:8px">
+      <button class="hk-btn active" id="hkVerOrig" type="button">原唱</button>
+      <button class="hk-btn" id="hkVerBack" type="button">伴唱</button>
+      <button class="hk-btn" id="hkPlayPause" type="button">⏯ 播放/暫停</button>
+      <button class="hk-btn" id="hkBack10" type="button">⏪ 10秒</button>
+      <button class="hk-btn" id="hkFwd10" type="button">10秒 ⏩</button>
+    </div>
+    <p class="hk-note">YouTube Premium：請先在 <a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com 官方頁面</a>登入 Premium 帳號，嵌入播放器會繼承同一瀏覽器的登入狀態（無廣告等權益依 YouTube 規則）。本模式不下載影片、不繞過 DRM；部分影片上傳者禁止嵌入時，請改用「在 YouTube 開啟」或換一支 MV。</p>
+    <div class="hk-row"><button class="hk-btn" id="hkOpenYt" type="button">在 YouTube 開啟目前影片</button></div>
+  </div>
+  <div class="hk-panel">
+    <h3>🎙 去人聲與麥克風</h3>
+    <label>本機音檔（自有檔案，mp3/wav/m4a…）</label>
+    <input type="file" id="hkLocalFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac">
+    <label>聲道處理（僅本機音檔）</label>
+    <div class="hk-row">
+      <button class="hk-btn active" data-hk-mode="original" type="button">原音</button>
+      <button class="hk-btn" data-hk-mode="cut" type="button">去人聲 L−R</button>
+      <button class="hk-btn" data-hk-mode="center" type="button">人聲加強 L+R</button>
+    </div>
+    <p class="hk-note">YouTube 嵌入音訊因跨域（CORS）無法即時處理，無法對 MV 直接去人聲。替代方案：①切換伴唱版影片；②用 AI 分離（Demucs／UVR）處理你自有的音檔後，再從上方載入。見 KARAOKE.md。</p>
+    <div class="hk-row">
+      <button class="hk-btn primary" id="hkMicBtn" type="button">🎤 開啟麥克風</button>
+      <span class="hk-note" id="hkMicInfo">音高偵測與評分需要麥克風；聲音只在本機處理、不上傳。</span>
+    </div>
+    <label>麥克風監聽音量（耳機建議，喇叭易回授）<span id="hkMicVolVal">0</span>%</label>
+    <input type="range" id="hkMicVol" min="0" max="100" value="0" style="width:100%">
+  </div>
+  <div class="hk-panel">
+    <h3>📝 字幕導唱（LRC）</h3>
+    <label>貼上 LRC 歌詞（支援逐字 &lt;mm:ss.xx&gt; 時間軸）</label>
+    <textarea id="hkLrcText" placeholder="[00:12.00]第一句歌詞&#10;[00:16.50]&lt;00:16.50&gt;逐&lt;00:17.00&gt;字&lt;00:17.50&gt;變色"></textarea>
+    <div class="hk-row" style="margin-top:8px">
+      <button class="hk-btn primary" id="hkApplyLrc" type="button">套用歌詞</button>
+      <label class="hk-btn" style="margin:0">匯入 .lrc 檔<input type="file" id="hkLrcFile" accept=".lrc,text/plain" hidden></label>
+      <button class="hk-btn" id="hkSampleLrc" type="button">範例</button>
+    </div>
+    <label>同步偏移 <span id="hkOffsetVal">0.0</span> 秒（正值＝歌詞延後）</label>
+    <div class="hk-row">
+      <button class="hk-btn" id="hkOffMinus" type="button">−0.1s</button>
+      <button class="hk-btn" id="hkOffPlus" type="button">＋0.1s</button>
+      <button class="hk-btn" id="hkOffReset" type="button">歸零</button>
+    </div>
+    <label>字體大小 <span id="hkFontVal">34</span>px</label>
+    <input type="range" id="hkFont" min="20" max="64" value="34" style="width:100%">
+    <div class="hk-row">
+      <label style="flex:1">已唱顏色<input type="color" id="hkSungColor" value="#ffb340" style="width:100%"></label>
+      <label style="flex:1">未唱顏色<input type="color" id="hkUnsungColor" value="#8f8cb5" style="width:100%"></label>
+    </div>
+  </div>
+  <div class="hk-panel">
+    <h3>🥁 節拍與目標音高</h3>
+    <div class="hk-row">
+      <label style="flex:1;margin:0">BPM<input type="number" id="hkBpm" min="40" max="240" value="90"></label>
+      <button class="hk-btn" id="hkTap" type="button">👆 Tap 測速</button>
+      <button class="hk-btn" id="hkBeatAlign" type="button">以現在為第一拍</button>
+    </div>
+    <label>目標音高模式</label>
+    <select id="hkTargetMode">
+      <option value="melody">目標旋律譜（橫線對照）</option>
+      <option value="reference">單一參考音（橫線）</option>
+      <option value="nearest">無目標（以最近半音計音準）</option>
+    </select>
+    <label>參考音</label>
+    <select id="hkRefNote"></select>
+    <label>目標旋律譜（音名:拍數，R=休止；例 C4:1 D4:1 E4:2）</label>
+    <textarea id="hkMelody" style="min-height:56px">C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4</textarea>
+    <div class="hk-row">
+      <label style="flex:1;margin:0">旋律起始（秒）<input type="number" id="hkMelodyStart" min="0" step="0.1" value="0"></label>
+      <button class="hk-btn" id="hkScale" type="button">音階練習譜</button>
+    </div>
+    <p class="hk-note">LRC 只有時間、沒有音高；要對照原曲旋律，請把該曲旋律以音名譜貼上（或用音階練習）。沒有旋律譜時，評分改以「唱得準不準（最近半音）＋節拍＋穩定度」計算。</p>
+  </div>
+  <div class="hk-panel">
+    <h3>🏆 演唱評分</h3>
+    <div class="hk-row">
+      <button class="hk-btn primary" id="hkScoreStart" type="button">開始評分</button>
+      <button class="hk-btn" id="hkScoreStop" type="button" disabled>結束並看成績單</button>
+    </div>
+    <p class="hk-note">綜合音準 45%＋節拍 25%＋穩定度 20%＋覆蓋率 10%（缺項自動重新配權），等級 S≥90、A≥80、B≥65、C&lt;65。唱完整首自動結算。</p>
+  </div>
+ </div>
+</div>`;
+
+/* ================= 狀態與工具 ================= */
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("hk-" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("hk-" + k, JSON.stringify(v)); } catch {} },
+};
+const S = {
+  open: false, source: "yt", // yt | local
+  player: null, playerReady: false, pendingVideo: null, pendingPlaylist: null,
+  origId: null, backId: null, version: "orig", nowPlaying: null,
+  lrc: { lines: [] }, offset: store.get("offset", 0), curLine: -1,
+  font: store.get("font", 34), sung: store.get("sung", "#ffb340"), unsung: store.get("unsung", "#8f8cb5"),
+  audioCtx: null, mediaSrc: null, gains: null, vocalMode: "original",
+  micStream: null, micAnalyser: null, micGain: null, pitchBuf: null,
+  pitchHistory: [], smoothMidi: null, lastVoiced: false, lastOnsetAt: 0,
+  bpm: store.get("bpm", 90), beatOffset: 0, lastBeat: -1, taps: [],
+  melody: parseMelody("C4:1 D4:1 E4:1 F4:1 G4:2 E4:2 C4:1 D4:1 E4:1 C4:1 D4:4"),
+  library: [], category: "全部", queue: store.get("queue", []),
+  scoring: null, role: "host", roomCode: null, channel: null,
+};
+function toast(msg) { const el = $("hkCents"); if (el) el.textContent = msg; console.info("[karaoke]", msg); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+function getTime() {
+  if (S.source === "local") return $("hkAudio")?.currentTime || 0;
+  try { return S.player?.getCurrentTime?.() || 0; } catch { return 0; }
+}
+function isPlaying() {
+  if (S.source === "local") { const a = $("hkAudio"); return a && !a.paused && !a.ended; }
+  try { return S.player?.getPlayerState?.() === 1; } catch { return false; }
+}
+function seekTo(t) {
+  if (S.source === "local") { const a = $("hkAudio"); if (a) a.currentTime = Math.max(0, t); }
+  else try { S.player?.seekTo(Math.max(0, t), true); } catch {}
+}
+
+/* ================= YouTube IFrame ================= */
+function loadYouTubeApi() {
+  return new Promise((resolve) => {
+    if (window.YT?.Player) return resolve();
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(); };
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      const sc = document.createElement("script");
+      sc.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(sc);
+    }
+  });
+}
+async function ensurePlayer() {
+  if (S.player) return;
+  await loadYouTubeApi();
+  await new Promise((resolve) => {
+    S.player = new window.YT.Player("hkPlayerMount", {
+      width: "100%", height: "100%",
+      playerVars: { autoplay: 0, rel: 0, playsinline: 1, cc_load_policy: 1, origin: location.origin },
+      events: {
+        onReady: () => { S.playerReady = true; resolve(); flushPending(); },
+        onStateChange: (e) => { if (e.data === 0) onSongEnded(); },
+        onError: (e) => {
+          const msg = { 2: "影片 ID 無效", 5: "播放器錯誤", 100: "影片不存在或已移除", 101: "上傳者禁止嵌入播放", 150: "上傳者禁止嵌入播放" }[e.data] || ("播放錯誤 " + e.data);
+          toast("⚠️ " + msg + "：請換一支 MV，或用「在 YouTube 開啟目前影片」。");
+        },
+      },
+    });
+  });
+}
+function flushPending() {
+  if (!S.playerReady) return;
+  if (S.pendingPlaylist) { const p = S.pendingPlaylist; S.pendingPlaylist = null; playPlaylist(p); }
+  else if (S.pendingVideo) { const v = S.pendingVideo; S.pendingVideo = null; playVideo(v.id, v.start || 0); }
+}
+async function playVideo(id, start = 0) {
+  S.source = "yt"; showStage("yt");
+  await ensurePlayer();
+  if (!S.playerReady) { S.pendingVideo = { id, start }; return; }
+  S.player.loadVideoById({ videoId: id, startSeconds: start });
+}
+async function playPlaylist(playlistId) {
+  S.source = "yt"; showStage("yt");
+  await ensurePlayer();
+  if (!S.playerReady) { S.pendingPlaylist = playlistId; return; }
+  S.player.loadPlaylist({ list: playlistId, listType: "playlist", index: 0 });
+}
+function showStage(kind) {
+  $("hkEmpty").style.display = "none";
+  $("hkPlayerMount").style.display = kind === "yt" ? "" : "none";
+  $("hkAudio").style.display = kind === "local" ? "" : "none";
+  if (kind === "local") { try { S.player?.pauseVideo?.(); } catch {} }
+}
+function loadSong(song, { autoplay = true } = {}) {
+  S.nowPlaying = song;
+  S.origId = song.videoId || null;
+  S.backId = song.backingId || null;
+  S.version = "orig";
+  $("hkVerOrig").classList.add("active"); $("hkVerBack").classList.remove("active");
+  if (song.playlistId) playPlaylist(song.playlistId);
+  else if (song.videoId) playVideo(song.videoId);
+  broadcast({ type: "now-playing", song: publicSong(song) });
+  renderQueue();
+}
+function publicSong(s) { return s ? { id: s.id, title: s.title, artist: s.artist, category: s.category, videoId: s.videoId, backingId: s.backingId, playlistId: s.playlistId } : null; }
+function onSongEnded() {
+  if (S.scoring) stopScoring(true);
+  const next = S.queue.shift();
+  saveQueue();
+  if (next) loadSong(next);
+  else { S.nowPlaying = null; renderQueue(); }
+}
+function switchVersion(v) {
+  const id = v === "back" ? S.backId : S.origId;
+  if (!id) { toast(v === "back" ? "尚未設定伴唱版連結：請在「伴唱版連結」貼上 KTV 版 MV。" : "尚未載入原唱影片。"); return; }
+  const t = getTime(); const was = isPlaying();
+  S.version = v;
+  $("hkVerOrig").classList.toggle("active", v === "orig");
+  $("hkVerBack").classList.toggle("active", v === "back");
+  playVideo(id, t).then(() => { if (!was) setTimeout(() => { try { S.player?.pauseVideo?.(); } catch {} }, 600); });
+}
+
+/* ================= 曲庫 ================= */
+async function buildLibrary() {
+  let base = [];
+  try {
+    const mod = await import("./data.js");
+    base = (mod.songs || []).map((s) => ({
+      id: "d" + s.id, title: s.title, artist: s.artist, category: s.category,
+      videoId: (s.v || [])[0] || null, backingId: (s.v || [])[1] || null,
+      note: s.note || "",
+    })).filter((s) => s.videoId);
+  } catch (e) { console.warn("[karaoke] data.js 載入失敗，只用擴充曲庫", e); }
+  const mine = store.get("mySongs", []);
+  const seen = new Set();
+  S.library = [...extraSongs, ...collections, ...base, ...mine].filter((s) => {
+    const k = s.title + "|" + s.artist;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+  $("hkLibInfo").textContent = `共 ${S.library.length} 首/清單（原曲庫 ${base.length}＋擴充 ${extraSongs.length}＋精選歌單 ${collections.length}＋我的新增 ${mine.length}）`;
+  renderCats(); renderSongs();
+}
+function categories() {
+  const present = [...new Set(S.library.map((s) => s.category).filter(Boolean))];
+  return categoryOrder.filter((c) => c === "全部" || present.includes(c))
+    .concat(present.filter((c) => !categoryOrder.includes(c)));
+}
+function renderCats() {
+  $("hkCats").innerHTML = categories().map((c) =>
+    `<button type="button" class="hk-chip ${c === S.category ? "active" : ""}" data-cat="${esc(c)}">${esc(c)}</button>`).join("");
+  $("hkCats").querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { S.category = b.dataset.cat; renderCats(); renderSongs(); });
+}
+function filteredSongs() {
+  const q = $("hkSearch").value.trim().toLowerCase();
+  return S.library.filter((s) =>
+    (S.category === "全部" || s.category === S.category) &&
+    (!q || s.title.toLowerCase().includes(q) || s.artist.toLowerCase().includes(q) || (s.category || "").includes(q)));
+}
+function renderSongs() {
+  const list = filteredSongs().slice(0, 200);
+  $("hkSongs").innerHTML = list.length ? list.map((s) => `
+    <div class="hk-song"><div class="t"><b>${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category)}${s.note ? "・" + esc(s.note) : ""}</small></div>
+    <button type="button" class="hk-btn" data-queue="${esc(s.id)}">＋點歌</button>
+    <button type="button" class="hk-btn primary" data-play="${esc(s.id)}">▶ 播放</button></div>`).join("")
+    : `<p class="hk-note">找不到符合的歌曲，換個關鍵字，或在下方新增歌曲。</p>`;
+  const byId = (id) => S.library.find((s) => s.id === id);
+  $("hkSongs").querySelectorAll("[data-play]").forEach((b) => b.onclick = () => requestPlay(byId(b.dataset.play)));
+  $("hkSongs").querySelectorAll("[data-queue]").forEach((b) => b.onclick = () => requestQueue(byId(b.dataset.queue)));
+}
+function saveQueue() { store.set("queue", S.queue); renderQueue(); broadcast({ type: "queue", queue: S.queue.map(publicSong), now: publicSong(S.nowPlaying) }); }
+function renderQueue() {
+  const el = $("hkQueue"); if (!el) return;
+  $("hkQueueInfo").textContent = S.nowPlaying ? `播放中：${S.nowPlaying.title}（${S.nowPlaying.artist}）` : "";
+  el.innerHTML = S.queue.length ? S.queue.map((s, i) => `
+    <div class="hk-song"><div class="t"><b>${i + 1}. ${esc(s.title)}</b><small>${esc(s.artist)}・${esc(s.category || "")}</small></div>
+    <button type="button" class="hk-btn" data-up="${i}">↑</button>
+    <button type="button" class="hk-btn" data-del="${i}">✕</button></div>`).join("")
+    : `<p class="hk-note">佇列是空的，從曲庫點歌加入。</p>`;
+  el.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { S.queue.splice(+b.dataset.del, 1); saveQueue(); });
+  el.querySelectorAll("[data-up]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.up; if (i > 0) { [S.queue[i - 1], S.queue[i]] = [S.queue[i], S.queue[i - 1]]; saveQueue(); }
+  });
+}
+// 手機（phone 角色）點歌：送給主機；主機直接執行
+function requestQueue(song) {
+  if (!song) return;
+  if (S.role === "phone" && S.roomCode) { broadcast({ type: "request-queue", song: publicSong(song) }); toast(`已點歌：${song.title}（送往包廂主機）`); supabaseInsert(song); }
+  else { S.queue.push(publicSong(song)); saveQueue(); toast(`已加入佇列：${song.title}`); }
+}
+function requestPlay(song) {
+  if (!song) return;
+  if (S.role === "phone" && S.roomCode) { broadcast({ type: "request-play", song: publicSong(song) }); toast(`已送出播放：${song.title}`); }
+  else loadSong(song);
+}
+
+/* ================= LRC 字幕導唱 ================= */
+function applyLrc(text) {
+  S.lrc = parseLRC(text);
+  S.curLine = -1;
+  toast(S.lrc.lines.length ? `歌詞已載入：${S.lrc.lines.length} 行${S.lrc.meta.ti ? "（" + S.lrc.meta.ti + "）" : ""}` : "⚠️ 解析不到 LRC 時間軸，請確認格式如 [00:12.00]歌詞");
+  renderLyrics(getTime(), true);
+}
+function renderLyrics(t, force = false) {
+  const lines = S.lrc.lines;
+  const lineEl = $("hkLine"), nextEl = $("hkNext");
+  if (!lines.length) { if (force) { lineEl.textContent = "尚未載入歌詞（右側貼上 LRC）"; nextEl.textContent = ""; } return; }
+  const tt = t - S.offset;
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) { if (tt >= lines[i].start) idx = i; else break; }
+  if (idx !== S.curLine || force) {
+    S.curLine = idx;
+    const cur = lines[Math.max(0, idx)];
+    lineEl.style.fontSize = S.font + "px";
+    lineEl.innerHTML = cur.words.map((w, i) => `<span class="w" data-w="${i}">${esc(w.text)}</span>`).join("") || esc(cur.text);
+    nextEl.style.fontSize = Math.round(S.font * 0.62) + "px";
+    nextEl.textContent = lines[idx + 1]?.text || "";
+  }
+  const cur = lines[Math.max(0, idx)];
+  if (!cur) return;
+  const spans = lineEl.querySelectorAll(".w");
+  cur.words.forEach((w, i) => {
+    const p = Math.max(0, Math.min(1, (tt - w.start) / Math.max(0.05, w.end - w.start))) * 100;
+    const el = spans[i]; if (!el) return;
+    el.style.backgroundImage = `linear-gradient(90deg, ${S.sung} ${p}%, ${S.unsung} ${p}%)`;
+  });
+  const lp = Math.max(0, Math.min(1, (tt - cur.start) / Math.max(0.1, cur.end - cur.start))) * 100;
+  $("hkLineBar").style.width = lp + "%";
+}
+
+/* ================= 本機音檔去人聲（Web Audio 聲道相消） ================= */
+function ensureAudioCtx() {
+  if (!S.audioCtx) S.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (S.audioCtx.state === "suspended") S.audioCtx.resume();
+  return S.audioCtx;
+}
+function setupLocalGraph() {
+  const ctx = ensureAudioCtx();
+  if (S.mediaSrc) return;
+  const audio = $("hkAudio");
+  S.mediaSrc = ctx.createMediaElementSource(audio);
+  const splitter = ctx.createChannelSplitter(2);
+  const merger = ctx.createChannelMerger(2);
+  const g = {};
+  for (const k of ["LtoL", "RtoL", "LtoR", "RtoR"]) { g[k] = ctx.createGain(); g[k].connect(merger, 0, k.endsWith("toL") ? 0 : 1); }
+  S.mediaSrc.connect(splitter);
+  splitter.connect(g.LtoL, 0); splitter.connect(g.LtoR, 0);
+  splitter.connect(g.RtoL, 1); splitter.connect(g.RtoR, 1);
+  merger.connect(ctx.destination);
+  S.gains = g;
+  setVocalMode(S.vocalMode);
+}
+function setVocalMode(mode) {
+  S.vocalMode = mode;
+  document.querySelectorAll("[data-hk-mode]").forEach((b) => b.classList.toggle("active", b.dataset.hkMode === mode));
+  if (!S.gains) return;
+  const v = { original: [1, 0, 0, 1], cut: [0.7, -0.7, 0.7, -0.7], center: [0.5, 0.5, 0.5, 0.5] }[mode];
+  const t = S.audioCtx.currentTime;
+  ["LtoL", "RtoL", "LtoR", "RtoR"].forEach((k, i) => S.gains[k].gain.setTargetAtTime(v[i], t, 0.03));
+  if (mode === "cut") toast("去人聲 L−R 已開啟：中央人聲相消（殘響與合聲可能仍在，立體聲伴奏會變單聲道）。");
+}
+
+/* ================= 麥克風音高偵測 ================= */
+async function toggleMic() {
+  if (S.micStream) { stopMic(); return; }
+  try {
+    const ctx = ensureAudioCtx();
+    S.micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    const src = ctx.createMediaStreamSource(S.micStream);
+    S.micAnalyser = ctx.createAnalyser();
+    S.micAnalyser.fftSize = 4096;
+    S.pitchBuf = new Float32Array(S.micAnalyser.fftSize);
+    S.micGain = ctx.createGain();
+    S.micGain.gain.value = Number($("hkMicVol").value) / 100 * 0.8;
+    src.connect(S.micAnalyser);
+    S.micAnalyser.connect(S.micGain).connect(ctx.destination);
+    $("hkMicBtn").textContent = "🔇 關閉麥克風";
+    $("hkMicInfo").textContent = "麥克風開啟：對著麥克風唱，音高曲線與評分即時更新。";
+  } catch (e) {
+    toast("⚠️ 無法開啟麥克風：" + (e?.message || e) + "（請允許瀏覽器麥克風權限，需 HTTPS 或 localhost）");
+  }
+}
+function stopMic() {
+  S.micStream?.getTracks().forEach((t) => t.stop());
+  S.micStream = null; S.micAnalyser = null; S.smoothMidi = null;
+  $("hkMicBtn").textContent = "🎤 開啟麥克風";
+  $("hkNoteNow").textContent = "—";
+}
+function samplePitch(now) {
+  if (!S.micAnalyser) return null;
+  S.micAnalyser.getFloatTimeDomainData(S.pitchBuf);
+  const { freq, clarity } = detectPitch(S.pitchBuf, S.audioCtx.sampleRate);
+  if (!freq || clarity < 0.55) { S.lastVoiced = false; return null; }
+  let midi = freqToMidi(freq);
+  // 中值平滑抑制跳音
+  S.smoothMidi = S.smoothMidi == null ? midi : S.smoothMidi * 0.55 + midi * 0.45;
+  if (Math.abs(midi - S.smoothMidi) > 6) S.smoothMidi = midi; // 真的大跳音直接跟上
+  midi = S.smoothMidi;
+  S.pitchHistory.push({ t: now, midi });
+  while (S.pitchHistory.length && S.pitchHistory[0].t < now - 9) S.pitchHistory.shift();
+  return { freq, midi };
+}
+function targetMidiAt(t) {
+  const mode = $("hkTargetMode").value;
+  if (mode === "reference") return nameToMidi($("hkRefNote").value);
+  if (mode === "melody") {
+    const start = parseFloat($("hkMelodyStart").value) || 0;
+    const beat = (t - start) * S.bpm / 60;
+    const n = S.melody.notes.find((x) => beat >= x.startBeat && beat < x.startBeat + x.beats);
+    return n ? n.midi : null;
+  }
+  return null;
+}
+
+/* ================= 音高橫線圖 ================= */
+function drawPitch(now, cur) {
+  const cv = $("hkPitch"); if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const c = cv.getContext("2d");
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const win = 8; // 顯示最近 8 秒
+  const t0 = now - win + 1.5;
+  const target = targetMidiAt(now);
+  const center = Math.round(target ?? cur?.midi ?? 60);
+  const lo = center - 12, hi = center + 12;
+  const x = (t) => ((t - t0) / win) * W;
+  const y = (m) => H - ((m - lo) / (hi - lo)) * H;
+  // 半音格線 + C 音標籤
+  c.font = "10px system-ui";
+  for (let m = lo; m <= hi; m++) {
+    c.strokeStyle = m % 12 === 0 ? "#3a3a5c" : "#1c1c30";
+    c.beginPath(); c.moveTo(0, y(m)); c.lineTo(W, y(m)); c.stroke();
+    if (m % 12 === 0) { c.fillStyle = "#8f8cb5"; c.fillText(midiToName(m), 4, y(m) - 3); }
+  }
+  // 目標音高橫線（旋律段落或參考音）＋ ±50 cents 容許帶
+  const mode = $("hkTargetMode").value;
+  c.lineCap = "round";
+  if (mode === "melody") {
+    const start = parseFloat($("hkMelodyStart").value) || 0;
+    for (const n of S.melody.notes) {
+      const a = start + n.startBeat * 60 / S.bpm, b = start + (n.startBeat + n.beats) * 60 / S.bpm;
+      if (b < t0 || a > t0 + win) continue;
+      c.fillStyle = "rgba(255,179,64,.14)";
+      c.fillRect(x(Math.max(a, t0)), y(n.midi + 0.5), x(Math.min(b, t0 + win)) - x(Math.max(a, t0)), y(n.midi - 0.5) - y(n.midi + 0.5));
+      c.strokeStyle = "#ffb340"; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(x(Math.max(a, t0)), y(n.midi)); c.lineTo(x(Math.min(b, t0 + win)), y(n.midi)); c.stroke();
+      c.fillStyle = "#ffb340"; c.fillText(n.label, x(Math.max(a, t0)) + 3, y(n.midi) - 7);
+    }
+  } else if (mode === "reference" && target != null) {
+    c.fillStyle = "rgba(255,179,64,.14)"; c.fillRect(0, y(target + 0.5), W, y(target - 0.5) - y(target + 0.5));
+    c.strokeStyle = "#ffb340"; c.lineWidth = 4;
+    c.beginPath(); c.moveTo(0, y(target)); c.lineTo(W, y(target)); c.stroke();
+  }
+  // 現在時間線
+  c.strokeStyle = "#ff5d8f"; c.lineWidth = 1.5;
+  c.beginPath(); c.moveTo(x(now), 0); c.lineTo(x(now), H); c.stroke();
+  // 演唱音高曲線
+  c.strokeStyle = "#4dd0e1"; c.lineWidth = 3; c.beginPath();
+  let started = false, prevT = 0;
+  for (const p of S.pitchHistory) {
+    if (p.t - prevT > 0.35) started = false;
+    if (!started) { c.moveTo(x(p.t), y(p.midi)); started = true; }
+    else c.lineTo(x(p.t), y(p.midi));
+    prevT = p.t;
+  }
+  c.stroke();
+  if (cur) { c.fillStyle = "#4dd0e1"; c.beginPath(); c.arc(x(now), y(cur.midi), 6, 0, 7); c.fill(); }
+}
+
+/* ================= 節拍 ================= */
+function renderBeatDots() {
+  $("hkBeats").innerHTML = `<span class="hk-note">節拍 ${S.bpm} BPM</span>` +
+    [0, 1, 2, 3].map((i) => `<span class="hk-dot ${i === 0 ? "bar" : ""}" data-beat="${i}"></span>`).join("");
+}
+function updateBeat(t) {
+  const phase = (t - S.beatOffset) * S.bpm / 60;
+  const idx = Math.floor(phase);
+  const frac = phase - idx;
+  $("hkBeatBar").style.width = (frac * 100) + "%";
+  if (idx !== S.lastBeat) {
+    S.lastBeat = idx;
+    const active = ((idx % 4) + 4) % 4;
+    document.querySelectorAll("[data-beat]").forEach((d) => d.classList.toggle("on", +d.dataset.beat === active));
+  }
+}
+
+/* ================= 評分 ================= */
+function startScoring() {
+  if (!S.micStream) { toast("請先開啟麥克風再開始評分。"); toggleMic(); }
+  S.scoring = {
+    startedAt: getTime(), pitchSum: 0, pitchN: 0, centsAbsSum: 0,
+    centsSeries: [], onsets: [], rhythmSum: 0,
+    targetTime: 0, voicedTargetTime: 0, lastSampleAt: performance.now(), bestStreak: 0, streak: 0,
+  };
+  $("hkScoreStart").disabled = true; $("hkScoreStop").disabled = false;
+  $("hkScoreCard").hidden = true;
+  toast("評分開始：跟著橫線唱，節拍點閃爍時對拍。");
+}
+function sampleScoring(t, cur) {
+  const sc = S.scoring; if (!sc) return;
+  const nowMs = performance.now();
+  const dt = Math.min(0.2, (nowMs - sc.lastSampleAt) / 1000);
+  sc.lastSampleAt = nowMs;
+  const target = targetMidiAt(t);
+  if (target != null) { sc.targetTime += dt; if (cur) sc.voicedTargetTime += dt; }
+  // 起音偵測（節拍評分）：無聲→有聲
+  if (cur && !S.lastVoiced && nowMs - S.lastOnsetAt > 280) {
+    S.lastOnsetAt = nowMs;
+    const beatDur = 60 / S.bpm;
+    const pos = ((t - S.beatOffset) % beatDur + beatDur) % beatDur;
+    const errMs = Math.min(pos, beatDur - pos) * 1000;
+    sc.onsets.push(errMs);
+    sc.rhythmSum += Math.max(0, 100 - errMs / 3);
+  }
+  S.lastVoiced = !!cur;
+  if (!cur) { sc.streak = 0; return; }
+  const ref = target ?? Math.round(cur.midi);
+  const cents = (cur.midi - ref) * 100;
+  sc.pitchSum += scoreFromCents(cents); sc.pitchN++;
+  sc.centsAbsSum += Math.abs(cents);
+  sc.centsSeries.push(cents);
+  if (Math.abs(cents) <= 50) { sc.streak++; sc.bestStreak = Math.max(sc.bestStreak, sc.streak); }
+  else sc.streak = 0;
+  const live = computeScore(sc);
+  if (live) $("hkLiveScore").textContent = Math.round(live.total);
+}
+function computeScore(sc) {
+  if (!sc || sc.pitchN < 10) return null;
+  const pitch = sc.pitchSum / sc.pitchN;
+  let jitter = 0;
+  for (let i = 1; i < sc.centsSeries.length; i++) jitter += Math.abs(sc.centsSeries[i] - sc.centsSeries[i - 1]);
+  jitter = sc.centsSeries.length > 1 ? jitter / (sc.centsSeries.length - 1) : 0;
+  const stability = Math.max(0, Math.min(100, 100 - jitter * 1.6));
+  const rhythm = sc.onsets.length >= 3 ? sc.rhythmSum / sc.onsets.length : null;
+  const coverage = sc.targetTime > 3 ? Math.min(100, sc.voicedTargetTime / sc.targetTime * 100) : null;
+  const parts = [[pitch, .45], [rhythm, .25], [stability, .20], [coverage, .10]].filter(([v]) => v != null);
+  const total = parts.reduce((a, [v, w]) => a + v * w, 0) / parts.reduce((a, [, w]) => a + w, 0);
+  return { total, pitch, rhythm, stability, coverage, jitter,
+    avgCents: sc.centsAbsSum / sc.pitchN, onsets: sc.onsets.length, bestStreak: sc.bestStreak };
+}
+function stopScoring(auto = false) {
+  const sc = S.scoring; S.scoring = null;
+  $("hkScoreStart").disabled = false; $("hkScoreStop").disabled = true;
+  const r = computeScore(sc);
+  const card = $("hkScoreCard");
+  card.hidden = false;
+  if (!r) { $("hkScoreBody").innerHTML = `<p class="hk-note">資料不足：請開啟麥克風並至少唱約 5 秒再結算。</p>`; return; }
+  const grade = gradeForScore(r.total);
+  const cell = (label, v, extra = "") => `<div class="cell"><div class="hk-note">${label}</div>
+    <div class="hk-big">${v == null ? "—" : Math.round(v)}</div>
+    ${v == null ? `<div class="hk-note">${extra}</div>` : `<div class="hk-bar"><i style="width:${Math.round(v)}%"></i></div>`}</div>`;
+  $("hkScoreBody").innerHTML = `
+    <div style="text-align:center"><div class="hk-grade">${grade}</div>
+    <div class="hk-big">${Math.round(r.total)} 分</div>
+    <p class="hk-note">${auto ? "歌曲結束自動結算" : "手動結算"}・平均音準偏差 ${Math.round(r.avgCents)} cents・起音 ${r.onsets} 次・最佳連續準音 ${r.bestStreak} 取樣</p></div>
+    <div class="hk-score">
+      ${cell("🎯 音準", r.pitch)}${cell("🥁 節拍", r.rhythm, "起音太少未計")}
+      ${cell("〰️ 穩定度", r.stability)}${cell("🎤 覆蓋率", r.coverage, "無目標旋律未計")}
+    </div>
+    <p class="hk-note">${grade === "S" ? "歌手級表現！" : grade === "A" ? "非常穩，接近原唱。" : grade === "B" ? "不錯，看橫線微調音準與對拍會更好。" : "多跟著節拍點與橫線練習，先求唱準再求大聲。"}</p>`;
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/* ================= 包廂（電視投影／手機點歌） ================= */
+// 同裝置/同瀏覽器：BroadcastChannel + localStorage 即時同步。
+// 跨裝置：需後端（見 KARAOKE.md 的 Supabase 方案）；若頁面設定
+// window.HAOCHANG_SUPABASE = { url, anonKey }，手機點歌會另外寫入 Supabase。
+function roomUrl(role) {
+  const u = new URL(location.href);
+  u.searchParams.set("karaoke-room", S.roomCode);
+  u.searchParams.set("karaoke-role", role);
+  return u.toString();
+}
+function broadcast(msg) {
+  if (!S.roomCode) return;
+  msg.room = S.roomCode; msg.from = S.role; msg.at = Date.now();
+  try { S.channel?.postMessage(msg); } catch {}
+  try { localStorage.setItem("hk-room-" + S.roomCode, JSON.stringify(msg)); } catch {}
+}
+function joinRoom(code, role) {
+  S.roomCode = code; S.role = role;
+  try { S.channel?.close(); } catch {}
+  if ("BroadcastChannel" in window) {
+    S.channel = new BroadcastChannel("haochang-karaoke-" + code);
+    S.channel.onmessage = (e) => onRoomMessage(e.data);
+  }
+  renderRoom();
+}
+function onRoomMessage(msg) {
+  if (!msg || msg.room !== S.roomCode || msg.from === S.role) return;
+  if (S.role !== "phone") { // 主機/電視接收手機請求
+    if (msg.type === "request-queue" && msg.song) { S.queue.push(msg.song); saveQueue(); toast(`📱 手機點歌：${msg.song.title}`); }
+    if (msg.type === "request-play" && msg.song) loadSong(msg.song);
+    if (msg.type === "control" && msg.action === "skip") onSongEnded();
+  } else { // 手機接收主機狀態
+    if (msg.type === "queue") { S.queue = msg.queue || []; S.nowPlaying = msg.now || S.nowPlaying; renderQueue(); }
+    if (msg.type === "now-playing") { S.nowPlaying = msg.song; renderQueue(); }
+  }
+}
+if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
+  if (!S.roomCode || e.key !== "hk-room-" + S.roomCode || !e.newValue) return;
+  try { onRoomMessage(JSON.parse(e.newValue)); } catch {}
+});
+async function supabaseInsert(song) {
+  const cfg = window.HAOCHANG_SUPABASE;
+  if (!cfg?.url || !cfg?.anonKey || !S.roomCode) return;
+  try {
+    await fetch(cfg.url.replace(/\/$/, "") + "/rest/v1/queue_items", {
+      method: "POST",
+      headers: { apikey: cfg.anonKey, Authorization: "Bearer " + cfg.anonKey, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ room_code: S.roomCode, title: song.title, artist: song.artist, video_id: song.videoId || null, playlist_id: song.playlistId || null }),
+    });
+  } catch (e) { console.warn("[karaoke] Supabase 寫入失敗", e); }
+}
+function renderRoom() {
+  const panel = $("hkRoomPanel"); if (!panel) return;
+  panel.hidden = false;
+  $("hkRole").textContent = S.roomCode ? `・包廂 ${S.roomCode}（${{ host: "主機", tv: "電視", phone: "手機點歌" }[S.role]}）` : "";
+  if (!S.roomCode) {
+    $("hkRoomBody").innerHTML = `
+      <p class="hk-note">開包廂後：電視開投影畫面、朋友用手機掃 QR code 進來搜尋歌手/歌名點歌，佇列即時同步（同裝置/同瀏覽器分頁）。跨裝置同步需後端，見 KARAOKE.md。</p>
+      <div class="hk-row"><button class="hk-btn primary" id="hkCreateRoom" type="button">開新包廂</button></div>
+      <label>或輸入包廂碼加入</label>
+      <div class="hk-row"><input type="text" id="hkJoinCode" placeholder="6 碼包廂碼" style="flex:1;text-transform:uppercase">
+      <button class="hk-btn" id="hkJoinRoom" type="button">以手機加入</button></div>`;
+    $("hkCreateRoom").onclick = () => joinRoom(makeRoomCode(), "host");
+    $("hkJoinRoom").onclick = () => { const c = $("hkJoinCode").value.trim().toUpperCase(); if (c) setRole("phone", c); };
+    return;
+  }
+  const phoneUrl = roomUrl("phone"), tvUrl = roomUrl("tv");
+  const qr = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=" + encodeURIComponent(phoneUrl);
+  $("hkRoomBody").innerHTML = `
+    <div style="text-align:center">
+      <div class="hk-note">包廂碼</div><div class="hk-roomcode">${esc(S.roomCode)}</div>
+      <img class="hk-qr" src="${qr}" alt="手機點歌 QR code" onerror="this.style.display='none'">
+      <p class="hk-note">手機掃 QR code 點歌（搜尋歌手姓名/歌曲名稱）<br>QR 圖由 api.qrserver.com 產生，內容只有下方連結；無法載入時請複製連結。</p>
+    </div>
+    <label>手機點歌連結</label><input type="text" readonly value="${esc(phoneUrl)}" onclick="this.select()">
+    <label>電視投影連結（在電視瀏覽器開啟）</label><input type="text" readonly value="${esc(tvUrl)}" onclick="this.select()">
+    <div class="hk-row" style="margin-top:8px">
+      <button class="hk-btn" id="hkCopyPhone" type="button">複製手機連結</button>
+      <button class="hk-btn" id="hkGoTv" type="button">本機切電視模式</button>
+      <button class="hk-btn" id="hkLeaveRoom" type="button">離開包廂</button>
+    </div>`;
+  $("hkCopyPhone").onclick = () => navigator.clipboard?.writeText(phoneUrl).then(() => toast("已複製手機點歌連結"));
+  $("hkGoTv").onclick = () => setRole("tv", S.roomCode);
+  $("hkLeaveRoom").onclick = () => { S.roomCode = null; S.role = "host"; document.body.classList.remove("hk-tv", "hk-phone"); renderRoom(); $("hkRole").textContent = ""; };
+}
+function setRole(role, code) {
+  joinRoom(code, role);
+  document.body.classList.toggle("hk-tv", role === "tv");
+  document.body.classList.toggle("hk-phone", role === "phone");
+  if (role === "tv") document.documentElement.requestFullscreen?.().catch(() => {});
+  if (role === "phone") toast("手機點歌模式：在曲庫搜尋歌手/歌名，點「＋點歌」送到包廂。");
+}
+
+/* ================= 主迴圈 ================= */
+let lastPitchAt = 0;
+function loop(ts) {
+  if (!S.open) return;
+  const t = getTime();
+  renderLyrics(t);
+  updateBeat(isPlaying() || S.source === "local" ? t : t);
+  let cur = null;
+  if (ts - lastPitchAt > 45) { // 音高偵測約 22 次/秒
+    lastPitchAt = ts;
+    cur = samplePitch(t);
+    if (cur) {
+      const target = targetMidiAt(t);
+      const ref = target ?? Math.round(cur.midi);
+      const cents = Math.round((cur.midi - ref) * 100);
+      $("hkNoteNow").textContent = midiToName(cur.midi);
+      $("hkNoteNow").style.color = Math.abs(cents) <= 50 ? "#7be495" : "#ff8fa3";
+      $("hkCents").textContent = `${cents > 0 ? "偏高 +" : cents < 0 ? "偏低 " : "準確 "}${cents} cents（目標 ${midiToName(ref)}）`;
+    } else if (S.micStream) { $("hkNoteNow").textContent = "—"; }
+    if (S.scoring) sampleScoring(t, cur);
+    S._cur = cur;
+  }
+  drawPitch(t, S._cur);
+  requestAnimationFrame(loop);
+}
+
+/* ================= 初始化 ================= */
+function buildOverlay() {
+  if ($("hkOverlay")) return;
+  const style = document.createElement("style");
+  style.textContent = CSS;
+  document.head.appendChild(style);
+  const div = document.createElement("div");
+  div.className = "hk-overlay"; div.id = "hkOverlay"; div.hidden = true;
+  div.innerHTML = HTML;
+  document.body.appendChild(div);
+  bind();
+}
+function openKaraoke() {
+  buildOverlay();
+  $("hkOverlay").hidden = false;
+  S.open = true;
+  document.body.style.overflow = "hidden";
+  if (!S.library.length) buildLibrary();
+  renderQueue(); renderBeatDots();
+  requestAnimationFrame(loop);
+}
+function closeKaraoke() {
+  $("hkOverlay").hidden = true;
+  S.open = false;
+  document.body.style.overflow = "";
+  document.body.classList.remove("hk-tv", "hk-phone");
+  try { S.player?.pauseVideo?.(); } catch {}
+  $("hkAudio")?.pause();
+}
+function renderYtStatus() {
+  const el = $("hkYtStatus"); if (!el) return;
+  const conf = store.get("ytConfirmed", null);
+  if (conf) {
+    el.innerHTML = `<div class="hk-row"><span style="color:#7be495;font-weight:800">✅ 已登錄 YouTube 帳號（使用者確認）</span>
+      <span class="hk-chip active">Premium 無廣告</span></div>
+      <p class="hk-note">確認時間：${esc(conf.at)}。嵌入播放器繼承同一瀏覽器的 YouTube 登入狀態；若仍看到廣告，請確認瀏覽器未封鎖第三方 Cookie、且登入的是 Premium 帳號。</p>
+      <div class="hk-row"><button class="hk-btn" id="hkYtRecheck" type="button">重新確認登入狀態</button>
+      <button class="hk-btn" id="hkYtClear" type="button">清除確認</button></div>`;
+  } else {
+    el.innerHTML = `<div class="hk-row"><span style="color:#ffb340;font-weight:800">⚪ 尚未確認 YouTube 登入狀態</span></div>
+      <p class="hk-note">本頁因跨域（CORS）與隱私限制，無法程式讀取你的 YouTube 帳號或 Premium 狀態，也不會假裝偵測。請先到 YouTube 官方頁面登入 Premium 帳號（確認右上角頭像與 Premium 標誌），再回來按「我已登入 Premium」；嵌入播放器會繼承同一瀏覽器的登入狀態播放無廣告。</p>
+      <div class="hk-row"><button class="hk-btn primary" id="hkYtLogin" type="button">前往 YouTube 官方登入</button>
+      <button class="hk-btn" id="hkYtConfirm" type="button">我已登入 Premium</button></div>`;
+  }
+  const login = $("hkYtLogin"), confirm = $("hkYtConfirm"), recheck = $("hkYtRecheck"), clear = $("hkYtClear");
+  if (login) login.onclick = () => window.open("https://www.youtube.com", "_blank", "noopener");
+  if (confirm) confirm.onclick = () => { store.set("ytConfirmed", { at: new Date().toLocaleString("zh-TW") }); renderYtStatus(); toast("已標示：YouTube 已登錄・Premium 無廣告（使用者確認）。"); };
+  if (recheck) recheck.onclick = () => window.open("https://www.youtube.com", "_blank", "noopener");
+  if (clear) clear.onclick = () => { store.set("ytConfirmed", null); renderYtStatus(); };
+}
+function bind() {
+  $("hkClose").onclick = closeKaraoke;
+  renderYtStatus();
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.open) closeKaraoke(); });
+  $("hkTvBtn").onclick = () => {
+    const on = document.body.classList.toggle("hk-tv");
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  };
+  $("hkRoomBtn").onclick = () => { renderRoom(); $("hkRoomPanel").scrollIntoView({ behavior: "smooth" }); };
+  // 曲庫
+  $("hkSearch").oninput = renderSongs;
+  $("hkAddSong").onclick = () => {
+    const title = $("hkNewTitle").value.trim(), artist = $("hkNewArtist").value.trim();
+    const videoId = extractYouTubeId($("hkNewUrl").value);
+    const playlistId = extractPlaylistId($("hkNewUrl").value);
+    if (!title || (!videoId && !playlistId)) { toast("⚠️ 請填歌名與有效的 YouTube 連結。"); return; }
+    const mine = store.get("mySongs", []);
+    mine.push({ id: "m" + Date.now(), title, artist: artist || "未知歌手", category: $("hkNewCat").value.trim() || "我的新增", videoId, playlistId });
+    store.set("mySongs", mine);
+    buildLibrary().then(() => toast(`已加入曲庫：${title}`));
+  };
+  $("hkExport").onclick = () => {
+    const blob = new Blob([JSON.stringify(store.get("mySongs", []), null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "haochang-my-songs.json"; a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $("hkImport").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const arr = JSON.parse(await f.text());
+      if (!Array.isArray(arr)) throw new Error("格式需為 JSON 陣列");
+      const mine = store.get("mySongs", []);
+      for (const s of arr) if (s.title && (s.videoId || s.playlistId))
+        mine.push({ id: "m" + Date.now() + Math.random().toString(36).slice(2, 6), title: s.title, artist: s.artist || "未知歌手", category: s.category || "我的新增", videoId: s.videoId || null, backingId: s.backingId || null, playlistId: s.playlistId || null });
+      store.set("mySongs", mine);
+      buildLibrary().then(() => toast("曲庫匯入完成。"));
+    } catch (err) { toast("⚠️ 匯入失敗：" + err.message); }
+  };
+  // 佇列
+  $("hkSkip").onclick = () => { if (S.role === "phone" && S.roomCode) broadcast({ type: "control", action: "skip" }); else onSongEnded(); };
+  $("hkClearQueue").onclick = () => { S.queue = []; saveQueue(); };
+  $("hkShuffle").onclick = () => { S.queue.sort(() => Math.random() - 0.5); saveQueue(); };
+  // MV 載入與版本切換
+  $("hkLoadYt").onclick = () => {
+    const id = extractYouTubeId($("hkYtUrl").value);
+    const pl = extractPlaylistId($("hkYtUrl").value);
+    if (pl && !id) { loadSong({ id: "pl", title: "YouTube 播放清單", artist: "", category: "精選歌單", playlistId: pl }); return; }
+    if (!id) { toast("⚠️ 無法辨識 YouTube 連結，請貼上 watch?v=… 或 youtu.be/… 連結。"); return; }
+    S.backId = extractYouTubeId($("hkBackUrl").value);
+    loadSong({ id: "yt" + id, title: "YouTube MV", artist: "", category: "", videoId: id, backingId: S.backId });
+  };
+  $("hkBackUrl").onchange = () => { S.backId = extractYouTubeId($("hkBackUrl").value); };
+  $("hkVerOrig").onclick = () => switchVersion("orig");
+  $("hkVerBack").onclick = () => switchVersion("back");
+  $("hkOpenYt").onclick = () => {
+    const id = S.version === "back" ? S.backId : S.origId;
+    if (id) window.open("https://www.youtube.com/watch?v=" + id, "_blank", "noopener");
+    else toast("尚未載入影片。");
+  };
+  $("hkPlayPause").onclick = () => {
+    if (S.source === "local") { const a = $("hkAudio"); a.paused ? a.play() : a.pause(); }
+    else if (isPlaying()) S.player?.pauseVideo?.(); else S.player?.playVideo?.();
+  };
+  $("hkBack10").onclick = () => seekTo(getTime() - 10);
+  $("hkFwd10").onclick = () => seekTo(getTime() + 10);
+  // 本機音檔與去人聲
+  $("hkLocalFile").onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    S.source = "local"; showStage("local");
+    const a = $("hkAudio");
+    a.src = URL.createObjectURL(f);
+    setupLocalGraph();
+    a.play().catch(() => {});
+    S.nowPlaying = { title: f.name, artist: "本機音檔" };
+    renderQueue();
+    toast("本機音檔已載入，可切換「去人聲 L−R」。");
+  };
+  $("hkAudio").addEventListener("ended", onSongEnded);
+  document.querySelectorAll("[data-hk-mode]").forEach((b) => b.onclick = () => {
+    if (S.source !== "local") toast("聲道處理只適用本機音檔；YouTube MV 請切換伴唱版。");
+    setVocalMode(b.dataset.hkMode);
+  });
+  // 麥克風
+  $("hkMicBtn").onclick = toggleMic;
+  $("hkMicVol").oninput = (e) => {
+    $("hkMicVolVal").textContent = e.target.value;
+    if (S.micGain) S.micGain.gain.value = Number(e.target.value) / 100 * 0.8;
+  };
+  // LRC
+  $("hkApplyLrc").onclick = () => applyLrc($("hkLrcText").value);
+  $("hkLrcFile").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const text = await f.text();
+    $("hkLrcText").value = text;
+    applyLrc(text);
+  };
+  $("hkSampleLrc").onclick = () => {
+    const t0 = Math.max(0, Math.floor(getTime()));
+    const fmt = (s) => `[${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}.00]`;
+    $("hkLrcText").value = `[ti:範例]\n${fmt(t0)}這是第一句範例歌詞\n${fmt(t0 + 4)}逐字變色像伴唱帶一樣\n${fmt(t0 + 8)}把你的 LRC 貼上來試試`;
+    applyLrc($("hkLrcText").value);
+  };
+  const setOffset = (v) => { S.offset = Math.round(v * 10) / 10; store.set("offset", S.offset); $("hkOffsetVal").textContent = S.offset.toFixed(1); };
+  $("hkOffMinus").onclick = () => setOffset(S.offset - 0.1);
+  $("hkOffPlus").onclick = () => setOffset(S.offset + 0.1);
+  $("hkOffReset").onclick = () => setOffset(0);
+  setOffset(S.offset);
+  $("hkFont").value = S.font; $("hkFontVal").textContent = S.font;
+  $("hkFont").oninput = (e) => { S.font = +e.target.value; store.set("font", S.font); $("hkFontVal").textContent = S.font; renderLyrics(getTime(), true); };
+  $("hkSungColor").value = S.sung; $("hkUnsungColor").value = S.unsung;
+  $("hkSungColor").oninput = (e) => { S.sung = e.target.value; store.set("sung", S.sung); };
+  $("hkUnsungColor").oninput = (e) => { S.unsung = e.target.value; store.set("unsung", S.unsung); };
+  // 節拍與目標
+  $("hkBpm").value = S.bpm;
+  $("hkBpm").onchange = (e) => { S.bpm = Math.max(40, Math.min(240, +e.target.value || 90)); store.set("bpm", S.bpm); renderBeatDots(); };
+  $("hkTap").onclick = () => {
+    const now = performance.now();
+    S.taps = S.taps.filter((t) => now - t < 3000); S.taps.push(now);
+    if (S.taps.length >= 3) {
+      const iv = (S.taps[S.taps.length - 1] - S.taps[0]) / (S.taps.length - 1);
+      S.bpm = Math.round(60000 / iv);
+      $("hkBpm").value = S.bpm; store.set("bpm", S.bpm); renderBeatDots();
+      S.beatOffset = getTime();
+    }
+    toast(`Tap ${S.taps.length} 次${S.taps.length >= 3 ? "，BPM=" + S.bpm : "，再點幾下測速"}`);
+  };
+  $("hkBeatAlign").onclick = () => { S.beatOffset = getTime(); S.lastBeat = -1; toast("已把現在設為第一拍。"); };
+  const refSel = $("hkRefNote");
+  refSel.innerHTML = Array.from({ length: 25 }, (_, i) => 48 + i)
+    .map((m) => `<option value="${midiToName(m)}" ${m === 60 ? "selected" : ""}>${midiToName(m)}</option>`).join("");
+  $("hkMelody").onchange = (e) => { S.melody = parseMelody(e.target.value); toast(`旋律譜已更新：${S.melody.notes.length} 個音`); };
+  $("hkScale").onclick = () => {
+    $("hkMelody").value = "C4:1 D4:1 E4:1 F4:1 G4:1 A4:1 B4:1 C5:2 B4:1 A4:1 G4:1 F4:1 E4:1 D4:1 C4:2";
+    S.melody = parseMelody($("hkMelody").value);
+    $("hkMelodyStart").value = Math.floor(getTime());
+  };
+  // 評分
+  $("hkScoreStart").onclick = startScoring;
+  $("hkScoreStop").onclick = () => stopScoring(false);
+}
+
+// 入口按鈕（index.html 有 #karaokeBtn 就綁它，沒有就自己加一顆浮動按鈕）
+function init() {
+  const btn = document.getElementById("karaokeBtn");
+  if (btn) btn.addEventListener("click", openKaraoke);
+  else {
+    const b = document.createElement("button");
+    b.textContent = "🎤 字幕伴唱";
+    b.style.cssText = "position:fixed;right:14px;bottom:14px;z-index:9998;background:#ffb340;color:#241a00;border:0;border-radius:999px;padding:12px 18px;font-weight:700;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.4)";
+    b.onclick = openKaraoke;
+    document.body.appendChild(b);
+  }
+  // 包廂連結直達：?karaoke-room=XXXXXX&karaoke-role=tv|phone
+  const params = new URLSearchParams(location.search);
+  const code = params.get("karaoke-room"), role = params.get("karaoke-role");
+  if (code) {
+    openKaraoke();
+    setRole(role === "tv" || role === "phone" ? role : "host", code.toUpperCase());
+  }
+}
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+}
+if (typeof window !== "undefined") window.HaochangKaraoke = { open: openKaraoke, close: closeKaraoke, parseLRC, extractYouTubeId, detectPitch, parseMelody, gradeForScore };
